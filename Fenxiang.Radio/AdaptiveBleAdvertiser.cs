@@ -5,14 +5,17 @@ namespace Fenxiang.Radio;
 /// <summary>
 /// Chooses the advertising backend at start time.
 ///
-/// The standard AOSP multi-advertising HCI backend (<c>0xFD53</c>/<c>0xFD54</c>)
-/// is always attempted first. It targets modern multi-adapter radios such as
-/// the Intel AX210 and avoids the Intel private <c>0xFC3B</c> command, which
-/// can crash the Netwtw14 firmware (error 5007). Only an IOCTL failure, a
-/// missing Bluetooth radio or an access denial falls back to the WinRT BLE
-/// backend, and only when that also fails is the Intel private
-/// <c>0xFC3B</c> backend tried as the last resort. Other radio failures are
-/// surfaced to the caller.
+/// Order of attempts:
+/// <list type="number">
+/// <item><see cref="MultiAdvHciAdvertiser"/> (standard AOSP <c>0xFD53</c>/<c>0xFD54</c>,
+/// for MediaTek / Realtek / Qualcomm and other non-Intel multi-adv radios);</item>
+/// <item><see cref="IntelHciAdvertiser"/> (Intel BT 5.0 extended advertising with
+/// high controller handles 8..10, 100..150 ms passive cadence and
+/// <c>TxPower=0x7F</c>, so Intel AX210 can emit connectable <c>0x0E</c>/<c>0x0F</c>/<c>0x1E</c>
+/// frames in hotspot / AP-isolated / no-LAN environments without colliding with
+/// Windows' own low-numbered slots);</item>
+/// <item><see cref="WinRtBleAdvertiser"/> (Windows WinRT API as the final fallback).</item>
+/// </list>
 /// </summary>
 public sealed class AdaptiveBleAdvertiser : IBleAdvertiser
 {
@@ -30,6 +33,14 @@ public sealed class AdaptiveBleAdvertiser : IBleAdvertiser
         }
     }
 
+    /// <summary>
+    /// Redacted fallback diagnostics collected during the most recent
+    /// <see cref="Start"/> call (backend names and failure reasons only, no
+    /// address or advertisement payload), or <c>null</c> when the first backend
+    /// succeeded.
+    /// </summary>
+    public string? LastFallbackReason { get; private set; }
+
     public bool IsRunning
     {
         get
@@ -41,7 +52,8 @@ public sealed class AdaptiveBleAdvertiser : IBleAdvertiser
 
     /// <summary>
     /// Starts the standard AOSP multi-advertising HCI backend, falling back to
-    /// the WinRT BLE backend and finally the Intel private HCI backend.
+    /// the Intel extended-advertising HCI backend and finally the WinRT BLE
+    /// backend.
     /// </summary>
     /// <exception cref="ArgumentNullException">When <paramref name="config"/> is null.</exception>
     /// <exception cref="ObjectDisposedException">When this instance was disposed.</exception>
@@ -61,6 +73,9 @@ public sealed class AdaptiveBleAdvertiser : IBleAdvertiser
             if (_active is not null)
                 throw new InvalidOperationException("BLE advertising is already running.");
 
+            LastFallbackReason = null;
+            List<string>? fallbacks = null;
+
             var multiAdv = new MultiAdvHciAdvertiser();
             try
             {
@@ -73,28 +88,14 @@ public sealed class AdaptiveBleAdvertiser : IBleAdvertiser
                     or RadioFailureReason.BluetoothUnavailable
                     or RadioFailureReason.AccessDenied)
             {
+                fallbacks ??= new List<string>();
+                fallbacks.Add($"multi_adv_hci:{ex.Reason}");
+                LastFallbackReason = string.Join(";", fallbacks);
                 multiAdv.Dispose();
             }
             catch
             {
                 multiAdv.Dispose();
-                throw;
-            }
-
-            var winrt = new WinRtBleAdvertiser();
-            try
-            {
-                winrt.Start(config);
-                _active = winrt;
-                return;
-            }
-            catch (RadioException ex) when (ex.Reason is RadioFailureReason.BluetoothUnavailable)
-            {
-                winrt.Dispose();
-            }
-            catch
-            {
-                winrt.Dispose();
                 throw;
             }
 
@@ -102,6 +103,18 @@ public sealed class AdaptiveBleAdvertiser : IBleAdvertiser
             try
             {
                 intel.Start(config);
+                _active = intel;
+                return;
+            }
+            catch (RadioException ex) when (
+                ex.Reason is RadioFailureReason.IntelDriverNotFound
+                    or RadioFailureReason.IoctlFailed
+                    or RadioFailureReason.AccessDenied)
+            {
+                fallbacks ??= new List<string>();
+                fallbacks.Add($"intel_hci:{ex.Reason}");
+                LastFallbackReason = string.Join(";", fallbacks);
+                intel.Dispose();
             }
             catch
             {
@@ -109,7 +122,18 @@ public sealed class AdaptiveBleAdvertiser : IBleAdvertiser
                 throw;
             }
 
-            _active = intel;
+            var winrt = new WinRtBleAdvertiser();
+            try
+            {
+                winrt.Start(config);
+            }
+            catch
+            {
+                winrt.Dispose();
+                throw;
+            }
+
+            _active = winrt;
         }
     }
 

@@ -36,6 +36,16 @@ public sealed class IntelHciAdvertiser : IBleAdvertiser
     private const ushort ActiveWakeIntervalMaxUnits = 80; // 50 ms
     private const ushort EventProperties = 0x13;
 
+    // Offset logical instance ids (1..3) to high controller handles (8..10) so
+    // we do not collide with low-numbered handles (0..3) that Windows bthport.sys
+    // allocates for itself. Falls back to offset 0 if a legacy controller only
+    // supports a small number of instances.
+    private const byte PreferredHighHandleOffset = 7;
+
+    // 0x7F = "host has no preference", letting the AX210 coexistence scheduler
+    // pick TX power instead of locking 0 dBm.
+    private const byte TxPowerNoPreference = 0x7F;
+
     private const uint TokenAdjustPrivileges = 0x0020;
     private const uint TokenQuery = 0x0008;
     private const uint SePrivilegeEnabled = 0x0002;
@@ -102,25 +112,26 @@ public sealed class IntelHciAdvertiser : IBleAdvertiser
                     ? (ActiveWakeIntervalMinUnits, ActiveWakeIntervalMaxUnits)
                     : (PassiveIntervalMinUnits, PassiveIntervalMaxUnits);
 
-                foreach (var instance in config.Instances)
+                // Prefer high controller handles (8..10) to avoid colliding with
+                // Windows' own low-numbered slots. If the controller rejects a
+                // high handle (e.g. a legacy radio with only 3 slots), clean up
+                // any partially started instances and retry on logical ids 1..3.
+                try
                 {
-                    var instanceId = (byte)instance.InstanceId;
-
-                    // Reclaim handles a crashed or force-killed previous process
-                    // may have left enabled in controller firmware. Unknown or
-                    // stale instance errors (e.g. 0x42 Unknown Advertising
-                    // Identifier) are ignored so the new process self-heals.
-                    TryReclaimAdvertisingInstance(instanceId);
-
-                    // Parameters alone do not enable advertising. Only claim
-                    // ownership after the controller accepted them, so cleanup
-                    // never disables an OS-owned instance.
-                    Send(ModernParams(instanceId, intervalMinUnits, intervalMaxUnits));
-                    _ownedInstances.Add(instanceId);
-
-                    Send(ModernData(0x37, instanceId, instance.Advertising));
-                    Send(ModernData(0x38, instanceId, instance.ScanResponse));
-                    Send(Enable(instanceId, true));
+                    StartInstancesLocked(
+                        config,
+                        intervalMinUnits,
+                        intervalMaxUnits,
+                        PreferredHighHandleOffset);
+                }
+                catch (RadioException ex) when (ex.Reason == RadioFailureReason.IoctlFailed)
+                {
+                    DisableAndRemoveOwnedInstancesLocked();
+                    StartInstancesLocked(
+                        config,
+                        intervalMinUnits,
+                        intervalMaxUnits,
+                        handleOffset: 0);
                 }
 
                 _started = true;
@@ -130,6 +141,35 @@ public sealed class IntelHciAdvertiser : IBleAdvertiser
                 CleanupLocked();
                 throw;
             }
+        }
+    }
+
+    private void StartInstancesLocked(
+        BleAdvertisementConfig config,
+        ushort intervalMinUnits,
+        ushort intervalMaxUnits,
+        byte handleOffset)
+    {
+        foreach (var instance in config.Instances)
+        {
+            var handle = checked((byte)(instance.InstanceId + handleOffset));
+            var sid = (byte)((instance.InstanceId - 1) & 0x0F);
+
+            // Reclaim handles a crashed or force-killed previous process may
+            // have left enabled in controller firmware. Unknown or stale
+            // instance errors (e.g. 0x42 Unknown Advertising Identifier) are
+            // ignored so the new process self-heals.
+            TryReclaimAdvertisingInstance(handle);
+
+            // Parameters alone do not enable advertising. Only claim ownership
+            // after the controller accepted them, so cleanup never disables an
+            // OS-owned instance.
+            Send(ModernParams(handle, intervalMinUnits, intervalMaxUnits, sid));
+            _ownedInstances.Add(handle);
+
+            Send(ModernData(0x37, handle, instance.Advertising));
+            Send(ModernData(0x38, handle, instance.ScanResponse));
+            Send(Enable(handle, true));
         }
     }
 
@@ -332,7 +372,11 @@ public sealed class IntelHciAdvertiser : IBleAdvertiser
         return wire;
     }
 
-    internal static byte[] ModernParams(byte id, ushort intervalMinUnits, ushort intervalMaxUnits)
+    internal static byte[] ModernParams(
+        byte id,
+        ushort intervalMinUnits,
+        ushort intervalMaxUnits,
+        byte sid = 0)
     {
         var value = new byte[28];
         value[0] = 0x36;
@@ -348,8 +392,10 @@ public sealed class IntelHciAdvertiser : IBleAdvertiser
         value[10] = (byte)(intervalMaxUnits >> 8);
         value[11] = 0;
         value[12] = 7;
+        value[22] = TxPowerNoPreference;
         value[23] = 1;
         value[25] = 1;
+        value[26] = (byte)(sid & 0x0F);
         return value;
     }
 
@@ -551,7 +597,7 @@ public sealed class IntelHciAdvertiser : IBleAdvertiser
 
     // ---- teardown --------------------------------------------------------
 
-    private void CleanupLocked()
+    private void DisableAndRemoveOwnedInstancesLocked()
     {
         if (_radio != IntPtr.Zero)
         {
@@ -580,7 +626,17 @@ public sealed class IntelHciAdvertiser : IBleAdvertiser
                     }
                 }
             }
+        }
 
+        _ownedInstances.Clear();
+    }
+
+    private void CleanupLocked()
+    {
+        DisableAndRemoveOwnedInstancesLocked();
+
+        if (_radio != IntPtr.Zero)
+        {
             CloseHandle(_radio);
             _radio = IntPtr.Zero;
         }

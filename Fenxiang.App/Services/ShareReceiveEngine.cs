@@ -163,6 +163,11 @@ public sealed class ShareReceiveEngine : IAsyncDisposable, IDisposable
                 _advertiser = new AdaptiveBleAdvertiser();
                 _advertiser.Start(_lastAdvConfig);
                 StartupLog.Write("rx_adv_backend:" + _advertiser.BackendName);
+                if (_advertiser is AdaptiveBleAdvertiser adaptive
+                    && !string.IsNullOrEmpty(adaptive.LastFallbackReason))
+                {
+                    StartupLog.Write("rx_adv_fallback:" + adaptive.LastFallbackReason);
+                }
 
                 lock (_sync)
                 {
