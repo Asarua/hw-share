@@ -3,26 +3,8 @@ name: Tauri desktop
 on:
   workflow_dispatch:
   pull_request:
-    paths:
-      - 'LICENSE'
-      - 'LICENSES/**'
-      - 'THIRD_PARTY_NOTICES.md'
-      - 'tauri-app/**'
-      - 'Fenxiang.Bridge/**'
-      - 'Fenxiang.Core/**'
-      - 'Directory.Build.props'
-      - '.github/workflows/tauri-desktop.yml'
   push:
     branches: [main]
-    paths:
-      - 'LICENSE'
-      - 'LICENSES/**'
-      - 'THIRD_PARTY_NOTICES.md'
-      - 'tauri-app/**'
-      - 'Fenxiang.Bridge/**'
-      - 'Fenxiang.Core/**'
-      - 'Directory.Build.props'
-      - '.github/workflows/tauri-desktop.yml'
 
 permissions:
   contents: read
@@ -44,10 +26,6 @@ jobs:
             target: x86_64-apple-darwin
           - runner: macos-15
             target: aarch64-apple-darwin
-    defaults:
-      run:
-        working-directory: tauri-app
-
     steps:
       - uses: actions/checkout@v4
         with:
@@ -65,12 +43,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: tauri-app/package-lock.json
-
-      - uses: actions/setup-dotnet@v4
+      - uses: pnpm/action-setup@v6
         with:
-          dotnet-version: '8.0.x'
+          cache: true
 
       - name: Select native stable Rust
         shell: bash
@@ -79,48 +54,46 @@ jobs:
           rustup default stable
           rustc -vV | tr -d '\r' | grep -Fx 'host: ${{ matrix.target }}'
 
-      - run: npm ci
-      - run: npm run bridge -- --target ${{ matrix.target }} --self-test
-      - run: npm run check
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check
+      - run: pnpm run build
       - run: cargo test --manifest-path src-tauri/Cargo.toml --lib --locked
-      - run: npm run tauri -- build
+      - run: pnpm run package
 
-      - name: Package portable Windows client with its sidecar
+      - name: Package portable Windows client
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $files = @(
-            'src-tauri/target/release/fenxiang-tauri.exe',
-            'src-tauri/target/release/fenxiang-bridge.exe',
-            '../LICENSE',
-            '../LICENSES',
-            '../THIRD_PARTY_NOTICES.md'
+            'src-tauri/target/release/hw-share.exe',
+            'LICENSE',
+            'LICENSES',
+            'THIRD_PARTY_NOTICES.md'
           )
           foreach ($file in $files) {
-            if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing $file" }
+            if (!(Test-Path -LiteralPath $file)) { throw "Missing $file" }
           }
-          Compress-Archive -LiteralPath $files -DestinationPath Fenxiang-windows-portable.zip
+          Compress-Archive -LiteralPath $files -DestinationPath hw-share-windows-portable.zip
 
       - name: Preserve macOS application permissions and symlinks
         if: runner.os == 'macOS'
         run: |
           apps=(src-tauri/target/release/bundle/macos/*.app)
-          test -x "${apps[0]}/Contents/MacOS/fenxiang-bridge"
-          ditto -c -k --sequesterRsrc --keepParent "${apps[0]}" Fenxiang-macos.zip
+          ditto -c -k --sequesterRsrc --keepParent "${apps[0]}" hw-share-macos.zip
 
       - name: Upload unsigned builds
         uses: actions/upload-artifact@v4
         with:
-          name: fenxiang-${{ matrix.target }}
+          name: hw-share-${{ matrix.target }}
           if-no-files-found: error
           path: |
-            tauri-app/Fenxiang-*.zip
-            tauri-app/src-tauri/target/release/bundle/msi/*.msi
-            tauri-app/src-tauri/target/release/bundle/nsis/*.exe
-            tauri-app/src-tauri/target/release/bundle/dmg/*.dmg
-            tauri-app/src-tauri/target/release/bundle/deb/*.deb
-            tauri-app/src-tauri/target/release/bundle/rpm/*.rpm
-            tauri-app/src-tauri/target/release/bundle/appimage/*.AppImage
+            hw-share-*.zip
+            src-tauri/target/release/bundle/msi/*.msi
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/dmg/*.dmg
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/rpm/*.rpm
+            src-tauri/target/release/bundle/appimage/*.AppImage
 
   mobile-core:
     name: Check Rust library for ${{ matrix.target }}
@@ -141,9 +114,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm ci
-        working-directory: tauri-app
-      - run: npm run build
-        working-directory: tauri-app
+      - uses: pnpm/action-setup@v6
+        with:
+          cache: true
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
       - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} --no-self-update
-      - run: cargo +stable check --manifest-path tauri-app/src-tauri/Cargo.toml --locked --lib --release --target ${{ matrix.target }}
+      - run: cargo +stable check --manifest-path src-tauri/Cargo.toml --locked --lib --release --target ${{ matrix.target }}

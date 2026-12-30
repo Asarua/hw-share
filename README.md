@@ -1,85 +1,81 @@
-# <img src="tauri-app/brand.svg" width="36" alt=""> Fenxiang · 文件互传
+# <img src="brand.svg" width="36" alt=""> HW Share · 文件互传
 
-在同一局域网内发现附近设备，选好接收方再发送。每一批来件都需要你确认，30 秒内未确认会自动拒收。
+在同一局域网内发现设备，手动选择接收方，再发送文件。每一批来件都需要单独确认，30 秒内未确认会自动拒收。
 
-本项目是 [ahuaiab/fenxiang](https://github.com/ahuaiab/fenxiang) 的独立衍生版本。仓库保留 Windows 服务版，并新增基于 Tauri 2、Rust 和 React 的跨平台客户端。项目与设备厂商无隶属或背书关系。
-
-**[快速上手](#快速上手) · [平台支持](#平台支持) · [构建指南](tauri-app/README.md) · [参考项目](#参考项目) · [许可范围](#许可范围)**
+[快速上手](#快速上手) · [平台支持](#平台支持) · [开发与构建](docs/development.md) · [安全与隐私](SECURITY.md) · [参考项目](#参考项目) · [许可范围](#许可范围)
 
 > [!IMPORTANT]
-> 主体代码按 MIT 许可开源。两个桌面版本都包含 StarRiver 模块，**完整版本仅限非商业用途**。使用或分发前请阅读 [LICENSE](LICENSE) 和 [第三方声明](THIRD_PARTY_NOTICES.md)。
+> 主体代码采用 MIT 许可。客户端包含 StarRiver 模块，**完整版本仅限非商业用途**。使用或分发前请阅读 [LICENSE](LICENSE) 和 [第三方声明](THIRD_PARTY_NOTICES.md)。
 
 <p align="center">
-  <img src="docs/images/desktop.png" width="74%" alt="桌面端在左右两栏中选择接收设备和待发文件">
-  <img src="docs/images/mobile.png" width="23%" alt="移动端将接收方和文件列表纵向排列，底部提供页面导航">
+  <img src="docs/images/desktop.png" width="74%" alt="桌面端在左右两栏查看附近设备和待发送文件">
+  <img src="docs/images/mobile.png" width="23%" alt="移动端纵向排列设备和文件，底部提供页面导航">
 </p>
 
-<p align="center"><sub>桌面与移动布局预览。图中设备和文件为模拟数据，移动端尚未接入实际收发。</sub></p>
+<p align="center"><sub>桌面与移动布局预览。设备和文件使用模拟数据。</sub></p>
 
 ## 快速上手
 
-使用 **Tauri 桌面版 0.4.0** 时，两端需要在同一局域网内，并使用兼容的分享协议。局域网传输无需导入外部密钥。
+HW Share 0.4.0 使用 StarRiver / DFile 进行局域网互传。两端需要运行兼容的客户端，并允许局域网访问。
 
-1. **打开客户端。** Windows 便携包请完整解压，运行 `fenxiang-tauri.exe`，保留同目录的 `fenxiang-bridge.exe`。也可以[从源码构建](#从源码构建)。
-2. **开启共享。** 默认关闭。可以先在「偏好设置」修改设备名称和接收文件夹，再打开右上角的「局域网共享」。
-3. **发送文件。** 从「附近设备」点选一台设备，拖入或选择文件，核对接收方后点击「发送文件」。刷新后需重新选择。设备离线或地址变化时不会改发给其他设备。
-4. **接收文件。** 核对发送方、文件数量和大小后选择「接收」或「拒绝」。局域网邀请可能不含文件名。收到的文件默认保存在下载目录下的 `Fenxiang` 文件夹。
+1. **开启共享。** 共享默认关闭。可先在「偏好设置」更改设备名称，再打开「局域网共享」。对方也需要开启共享。
+2. **选定设备。** 在「附近设备」中点选接收方。同名设备请与对方核对地址。刷新、设备离线或地址变更后，需要重新选择。
+3. **添加文件。** 点「选择文件」，桌面端也可以拖入普通文件。核对目标和文件清单后，点「发送文件」。
+4. **确认收件。** 接收方核对发送者、文件数量和总大小，选择「接收」或「拒绝」。邀请中可能不包含文件名。
 
-**找不到设备？** 先确认双方已开启共享、路由器没有启用客户端隔离，并检查可信网络上的 UDP 和 TCP `5684` 通信。若端口已被 Windows 服务版占用，请先在服务版中选择「停止服务」。仅关闭托盘不会释放服务占用的端口。
+桌面端默认将文件保存在下载目录下的 `HW Share` 文件夹。关闭共享后可更改接收目录。移动端请在「偏好设置 → 收件箱」中查看收到的文件，点击「另存为」可导出到系统文件夹。收发时请保持应用在前台。
+
+**从旧版切换**　HW Share 使用独立的应用标识。旧版偏好设置、设备身份和收件箱不会自动迁移。请先在旧版导出需要保留的移动端文件，关闭旧版共享，再在 HW Share 中设置设备名称和接收位置。
+
+**使用系统托盘**　在支持托盘的桌面上，可在「偏好设置」中切换「启用系统托盘」。启用后，关闭窗口会将应用隐藏到托盘，已开启的共享仍然有效。要停止收发，请关闭共享或从托盘菜单退出应用。关闭托盘功能后，关闭窗口会退出应用。
+
+**找不到设备？** 请确认两端位于同一 IPv4 子网，路由器未启用客户端隔离，且系统允许该应用在可信网络使用 UDP 和 TCP `5684`。传输时还需要建立临时 TCP 连接。如果旧版程序仍在使用该端口，请先停止旧版，再重新开启共享。
 
 ## 平台支持
 
-| 平台 | 当前进度 |
-| --- | --- |
-| Windows x64 | 已构建 Tauri 安装包与便携包，验证了窗口、托盘和协议回环收发 |
-| macOS Intel / Apple Silicon | 已配置 APP 与 DMG 构建，待实机验证 |
-| Linux x64 | 已配置 DEB 与 AppImage 构建，待实机验证 |
-| Android | 移动界面已适配，ARM64 Rust 库编译检查通过，原生传输待接入 |
-| iOS | 已提供移动界面和平台接口，原生传输待接入，构建待验证 |
+桌面与移动端共用 Rust 编写的业务核心和传输协议。Tauri 2 提供系统能力，React 根据窗口大小和设备能力切换布局。当前版本专注局域网传输，已移除旧版 Windows 服务、蓝牙发现和 Wi-Fi Direct。
 
-### 选择哪个桌面版本
-
-| 对比项 | [Tauri 桌面版](tauri-app/README.md) | [Windows 服务版](docs/windows.md) |
+| 平台 | 界面与系统能力 | 使用条件 |
 | --- | --- | --- |
-| 程序入口 | `fenxiang-tauri` | `fenxiang.exe` |
-| 传输方式 | 局域网 StarRiver / DFile | 局域网，另支持配置密钥后使用 BLE + Wi-Fi Direct |
-| 后台行为 | 手动开启共享，退出应用后停止 | `FenxiangService` 独立运行，退出设置窗口后服务可继续收发 |
-| 适用场景 | 按需分享、拖放文件、查看本次传输记录 | 资源管理器右键发送、后台常驻、无局域网传输 |
+| Windows | 桌面双栏、拖放、可选托盘 | 需要 WebView2 |
+| macOS | 桌面双栏、拖放、可选托盘 | 允许本地网络访问 |
+| Linux | 桌面双栏、拖放、可选托盘 | 托盘可用性取决于桌面环境和 AppIndicator 支持 |
+| Android | 底部导航、系统选文件、应用内收件 | 需要网络权限和前台运行 |
+| iOS | 底部导航、系统选文件、应用内收件 | 需要本地网络授权和包含组播权限的签名配置 |
 
-两个版本分别保存设置和设备身份。启用系统托盘时，关闭窗口会隐藏界面。要暂停收发，请关闭共享或停止对应服务。
+移动端的权限、文件选择和设备互传仍需真机验证。配置步骤见[移动端开发](docs/development.md#移动端开发)。
 
 ## 隐私与反馈
 
-开启发现后，附近设备可能看到本机名称、地址和协议标识。设备名称可以重复，请通过其他方式核对对方身份，只在可信网络开启共享。Tauri 版的传输记录仅保存在本次会话中，最多 100 条。
+共享开启后，同一网络中的设备可能看到本机名称、地址和稳定的协议标识。设备名称可以重复，发现信息也可能被仿冒。只在可信网络开启共享，发送前请与接收方核对身份。
 
-反馈问题时请注明客户端版本、操作系统和复现步骤。不要提交未脱敏的日志、真实文件名、设备地址、`share.key`、`ipc.json` 或私钥。安全问题请参阅 [安全与隐私说明](SECURITY.md)。
+传输记录只保留本次运行最近 100 条，可以手动清空。反馈问题请提供版本、平台及复现步骤，移除真实文件名、设备地址、私钥和未脱敏的日志。安全问题请参阅 [SECURITY.md](SECURITY.md)。
 
 ## 从源码构建
 
-安装当前稳定版 Rust、Node.js 22.12 或更高版本、.NET 8 SDK 及 [Tauri 平台依赖](https://v2.tauri.app/start/prerequisites/)。从仓库根目录执行以下命令。
+安装稳定版 Rust、Node.js 22.12 或更高版本、pnpm 12.31.0 和 [Tauri 平台依赖](https://v2.tauri.app/start/prerequisites/)，在仓库根目录运行以下命令。
 
 ```sh
-cd tauri-app
-npm ci
-npm run desktop
+pnpm install --frozen-lockfile
+pnpm run desktop
 ```
 
-退出开发程序后，运行 `npm run package` 生成本机安装包。构建脚本会准备配套的协议组件。测试命令、目录结构和平台接口见 [Tauri 开发指南](tauri-app/README.md)，Windows 服务版的构建与配置见 [服务版指南](docs/windows.md)。
+退出开发程序后，可运行 `pnpm run package` 生成本机安装包。前端测试、Rust 测试、平台接口和移动构建说明见[开发指南](docs/development.md)。
 
 ## 参考项目
 
-| 项目 | 与本仓库的关系 |
-| --- | --- |
-| [ahuaiab/fenxiang](https://github.com/ahuaiab/fenxiang/tree/fd4b706606dd5e3889398a71b9822197b93ca612) | 直接上游，基于 v0.3.7 的 `fd4b706` 继续开发。沿用其 C# 协议核心、Windows 服务、无线电适配和测试 |
-| [SoulLinkIly/HiShare](https://github.com/SoulLinkIly/HiShare) | StarRiver 局域网互操作协议参考。作者 LCH，采用 PolyForm Noncommercial 1.0.0 |
-| [NaiDao233/Flow-PCManager-1.1](https://github.com/NaiDao233/Flow-PCManager-1.1/tree/main/src/starriver-share) | 上游列出的 C# / .NET 8 协议移植参考，具体为 `src/starriver-share` 模块 |
+本项目是 [ahuaiab/fenxiang](https://github.com/ahuaiab/fenxiang) 的独立衍生版本，与设备厂商无隶属或背书关系。感谢下列项目的作者与贡献者。
 
-本分支增加了手动选择设备、逐批确认收件、可选托盘和跨平台界面。感谢上述项目的作者与贡献者。协议规范、版权原文和依赖许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+| 项目 | 参考范围 |
+| --- | --- |
+| [ahuaiab/fenxiang](https://github.com/ahuaiab/fenxiang/tree/fd4b706606dd5e3889398a71b9822197b93ca612) | 直接上游，基于 v0.3.7 的 `fd4b706` 继续开发。Rust 传输模块沿用了上游的局域网协议格式和交互流程 |
+| [SoulLinkIly/HiShare](https://github.com/SoulLinkIly/HiShare) | StarRiver 局域网互操作协议参考，作者 LCH |
+| [NaiDao233/Flow-PCManager-1.1](https://github.com/NaiDao233/Flow-PCManager-1.1/tree/main/src/starriver-share) | 上游列出的协议移植参考，具体为 `src/starriver-share` 模块 |
 
 ## 许可范围
 
-- **MIT 部分**　除下述模块和另有声明的第三方内容外，项目代码采用 [MIT License](LICENSE)。复制或分发全部或实质性部分时，应保留版权与许可声明。
-- **StarRiver 模块**　[`Fenxiang.Core/StarRiver/`](Fenxiang.Core/StarRiver/) 沿用上游的 [PolyForm Noncommercial 1.0.0](LICENSES/HiShare-LICENSE.md) 非商业使用限制。
-- **完整版本**　当前两个桌面版本都包含该模块。按上游声明，完整版本仅限个人学习和开源非商业用途使用与分发。商业使用前需移除或独立替换受限模块，或取得相关权利人的商业授权。仅在界面中关闭共享不会移除该模块。
+- **MIT 部分**　除受限模块和另有声明的第三方内容外，项目代码采用 [MIT License](LICENSE)。复制或分发全部或实质性部分时，应保留版权与许可声明。
+- **StarRiver 模块**　[`src-tauri/src/lan/`](src-tauri/src/lan/) 沿用上游的 [PolyForm Noncommercial 1.0.0](LICENSES/HiShare-LICENSE.md) 非商业使用限制。
+- **完整版本**　按上游声明，包含上述模块的版本仅限个人学习和开源非商业用途使用与分发。商业使用前需移除或独立替换受限模块，或取得相关权利人的商业授权。关闭共享开关不会移除模块。
 
 分发时请随附 [LICENSE](LICENSE)、[第三方声明](THIRD_PARTY_NOTICES.md) 和 [LICENSES](LICENSES/) 中的相关原文。

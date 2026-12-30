@@ -1,6 +1,6 @@
 # 第三方声明与致谢
 
-[Asarua/hw-share](https://github.com/Asarua/hw-share) 是 Fenxiang 的独立衍生版本。以下分别说明直接继承的代码、上游列出的协议参考和本分支引入的依赖。项目名称、商标及版权归各自权利人所有。
+[HW Share](https://github.com/Asarua/hw-share) 是 Fenxiang 的独立衍生版本。以下分别说明直接继承的代码、上游列出的协议参考和本分支引入的依赖。项目名称、商标及版权归各自权利人所有。
 
 ## 1. 直接上游
 
@@ -8,7 +8,7 @@
 
 Copyright (c) 2026 Fenxiang Contributors
 
-本仓库继承上游的 `Fenxiang.App`、`Fenxiang.Core`、`Fenxiang.Radio`、`Fenxiang.Tests` 和相关文档。在此基础上修改了收发确认、设备选择、服务控制与托盘行为，并新增 `Fenxiang.Bridge` 和 `tauri-app`。这些改动由本分支维护。
+本仓库以该版本的局域网协议实现为基础，将设备发现、握手和文件收发移植到 Rust，保留了 StarRiver 协议格式和非商业限制。桌面端和移动端共用 Tauri 客户端、设备选择与确认机制、会话管理和传输代码。
 
 上游的 [原始许可](LICENSES/Fenxiang-LICENSE.txt) 包含 MIT 正文和单独的非商业使用声明。另见[上游第三方说明](https://github.com/ahuaiab/fenxiang/blob/fd4b706606dd5e3889398a71b9822197b93ca612/THIRD_PARTY_NOTICES.md)。本仓库的适用范围见 [LICENSE](LICENSE)。
 
@@ -18,15 +18,16 @@ Copyright (c) 2026 Fenxiang Contributors
 
 Required Notice: Copyright (c) 2026 LCH (https://github.com/SoulLinkIly/HiShare)
 
-上游将 HiShare 列为局域网高速传输协议参考，明确将 `Fenxiang.Core/StarRiver/` 纳入非商业限制。该目录包括 `NetworkFilter.cs`、`StarRiverCrypto.cs`、`StarRiverDiscovery.cs` 和 `StarRiverEngine.cs`。
+上游将 HiShare 列为局域网高速传输协议参考。原 StarRiver 模块在本项目中的对应目录为 [src-tauri/src/lan/](src-tauri/src/lan/)，包含设备发现、会话、协议编解码与 DFile 文件收发。
 
 - 许可证为 [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0)。[随附原文](LICENSES/HiShare-LICENSE.md) 保留了原作者指定的署名。
-- Tauri 桌面版通过 `fenxiang-bridge` 使用该模块。Windows 服务版通过 `Fenxiang.Core` 使用该模块。分成两个进程或关闭界面开关均未移除受限组件。
+- 所有包含上述模块的版本沿用原许可限制。仅关闭界面开关不等于移除模块。
+
 - 分发包含该模块的版本时，请保留原许可证全文与上方 `Required Notice:` 行。有关其他用途和授权联系方式，请查阅 [HiShare 的 NOTICE](https://github.com/SoulLinkIly/HiShare/blob/main/NOTICE.md)。
 
 ### [NaiDao233/Flow-PCManager-1.1](https://github.com/NaiDao233/Flow-PCManager-1.1)
 
-上游列出的 C# / .NET 8 协议移植参考为 [`src/starriver-share`](https://github.com/NaiDao233/Flow-PCManager-1.1/tree/main/src/starriver-share)。Flow 的[仓库说明](https://github.com/NaiDao233/Flow-PCManager-1.1#readme)将主体代码列为 AGPL-3.0，另将该独立模块列为仅限个人非商业学习研究。该模块的[许可说明](https://github.com/NaiDao233/Flow-PCManager-1.1/blob/main/src/starriver-share/README.md)同时列出 HiShare 和 PolyForm Noncommercial 1.0.0。此处记录的是上游列出的模块参考关系。
+上游列出的 协议移植参考为 [`src/starriver-share`](https://github.com/NaiDao233/Flow-PCManager-1.1/tree/main/src/starriver-share)。Flow 的[仓库说明](https://github.com/NaiDao233/Flow-PCManager-1.1#readme)将主体代码列为 AGPL-3.0，另将该独立模块列为仅限个人非商业学习研究。该模块的[许可说明](https://github.com/NaiDao233/Flow-PCManager-1.1/blob/main/src/starriver-share/README.md)同时列出 HiShare 和 PolyForm Noncommercial 1.0.0。此处记录的是上游列出的模块参考关系。
 
 ## 3. 协议与规范参考
 
@@ -35,13 +36,12 @@ Required Notice: Copyright (c) 2026 LCH (https://github.com/SoulLinkIly/HiShare)
 | 参考 | 用途 |
 | --- | --- |
 | [OpenHarmony communication_dsoftbus](https://github.com/openharmony/communication_dsoftbus) 与 NStackX | SoftBus 帧格式、局域网发现及 DFile 传输格式 |
-| [Android Open Source Project · Bluetooth HCI](https://source.android.com/docs/core/connect/bluetooth/hci_requirements) | Windows 无线电组件中的 BLE 多广播扩展 |
 | [RFC 7252](https://www.rfc-editor.org/rfc/rfc7252) | CoAP 消息格式 |
 | [RFC 8439](https://www.rfc-editor.org/rfc/rfc8439) | StarRiver 组件中的 ChaCha20 和 Poly1305 规范 |
 
-上游 `NetworkFilter.cs` 注释另提到 HwPcMod 的 `net_guard` 规则。部分 `Fenxiang.Core/Protocol/` 文件提到 Python 参考实现。现有记录不足以确定其独立仓库与授权版本，因此不另行推定作者或许可。
+上游局域网接口过滤规则的注释另提到了 HwPcMod 的 `net_guard`。现有记录不足以确认其独立仓库和授权版本。
 
-## 4. 桌面客户端依赖
+## 4. 客户端依赖
 
 | 组件 | 主要用途 | 上游许可 |
 | --- | --- | --- |
@@ -49,11 +49,11 @@ Required Notice: Copyright (c) 2026 LCH (https://github.com/SoulLinkIly/HiShare)
 | [React、React DOM、Scheduler](https://github.com/facebook/react) | 前端界面与调度 | MIT |
 | [Lucide](https://github.com/lucide-icons/lucide) 与 [Feather](https://github.com/feathericons/feather) | 界面图标 | Lucide 部分为 ISC，源自 Feather 的部分为 MIT |
 | [Serde](https://github.com/serde-rs/serde)、[serde_json](https://github.com/serde-rs/json)、[tempfile](https://github.com/Stebalien/tempfile) | 消息序列化和偏好文件写入 | MIT 或 Apache-2.0 |
-| [.NET Runtime](https://github.com/dotnet/runtime) | 自包含的局域网协议进程 | MIT 及运行时附带的第三方声明 |
+| [RustCrypto](https://github.com/RustCrypto) 和 [RSA](https://github.com/RustCrypto/RSA) | 协议加密、消息认证和设备身份 | 按各 crate 的许可 |
+| [if-addrs](https://crates.io/crates/if-addrs) 与 [rand](https://crates.io/crates/rand) | 枚举网络接口、随机标识 | 按各 crate 的许可 |
+| [jni](https://crates.io/crates/jni) | Android 文档显示名称 | MIT 或 Apache-2.0 |
 
-版本以源码仓库中的 `tauri-app/package-lock.json` 和 `tauri-app/src-tauri/Cargo.lock` 为准。开发工具与各平台的间接依赖各有许可。上述表格仅列主要组件。
-
-本次 Windows x64 构建的[依赖许可汇编](LICENSES/desktop-dependencies.txt)保留了对应原文，包括 Lucide 与 Feather 的两段许可。自包含协议组件使用的 .NET 运行时另附 [MIT 许可](LICENSES/dotnet-LICENSE.txt) 和 [第三方声明](LICENSES/dotnet-THIRD-PARTY-NOTICES.txt)。
+依赖版本以 [pnpm-lock.yaml](pnpm-lock.yaml) 和 [Cargo.lock](src-tauri/Cargo.lock) 为准。上表仅列主要组件。Windows x64 构建的[依赖许可汇编](LICENSES/desktop-dependencies.txt)保留了相应许可原文，包含 Lucide 和 Feather 的署名。其他平台的间接依赖会随构建目标而变化。
 
 未修改的 Rust 依赖可从 [crates.io](https://crates.io/) 按包名和锁定版本取得源码。采用 MPL-2.0 的组件可按对应版本从下列项目页下载。
 
