@@ -4,6 +4,7 @@ use super::wire::*;
 use crate::model::FileGrant;
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, io::Write, net::TcpStream, path::Path};
 
 pub const PACKAGE: &str = "ohos.InterConnection.iShare";
@@ -119,6 +120,32 @@ fn announce(files: &[FileGrant], name: &str, size: u64, apple: bool) -> Vec<u8> 
     )
 }
 
+fn verify_recipient(expected: &str, info: &Value) -> Result<()> {
+    let device = info["DEVICE_ID"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .context("对方未返回有效的设备标识，已停止发送。")?;
+    if device.eq_ignore_ascii_case(expected) {
+        return Ok(());
+    }
+
+    // OpenHarmony TransGetLocalDeviceId for IShareEcologyAuthSession uses
+    // six hex digits of SHA-256 over the original UDID text, not decoded bytes.
+    if info["CODE"] == 4
+        && info["PKG_NAME"] == PACKAGE
+        && info["ROUTE_TYPE"] != 2
+        && expected.len() == 64
+        && expected.bytes().all(|b| b.is_ascii_hexdigit())
+        && device.len() == 6
+    {
+        let digest = Sha256::digest(expected.as_bytes());
+        if device.eq_ignore_ascii_case(&hex::encode(&digest[..3])) {
+            return Ok(());
+        }
+    }
+    bail!("设备身份已变化，请重新选择。")
+}
+
 pub fn outgoing(
     mut socket: &TcpStream,
     id: &Identity,
@@ -131,11 +158,7 @@ pub fn outgoing(
     let ack = read_frame(&mut socket)?;
     ensure!(ack.module == 8 && ack.flags == 1, "对方未接受连接");
     let info = decode(&ack.body)?;
-    let device = info["DEVICE_ID"].as_str().unwrap_or_default();
-    ensure!(
-        !expected.is_empty() && device.eq_ignore_ascii_case(expected),
-        "设备身份已变化，请重新选择。"
-    );
+    verify_recipient(expected, &info)?;
     let apple = info["ROUTE_TYPE"] == 2;
     let fields = if apple {
         [tlv(1, b""), tlv(5, b"TRUE"), tlv(6, b"ENABLE")].concat()
@@ -264,6 +287,46 @@ pub fn incoming(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn harmony_ack(device: &str) -> Value {
+        json!({"CODE": 4, "PKG_NAME": PACKAGE, "DEVICE_ID": device, "PEER_NETWORK_ID": ""})
+    }
+
+    #[test]
+    fn harmony_short_id_matches_selected_udid() -> Result<()> {
+        // Fixed vectors for the exact text on the wire, including its original case.
+        for (block, short) in [
+            ("0123456789ABCDEF", "0ea37c"),
+            ("0123456789abcdef", "A8AE6E"),
+            ("0123456789AbCdEf", "1f2604"),
+        ] {
+            let expected = super::super::discovery::selected_id(&block.repeat(4));
+            verify_recipient(&expected, &harmony_ack(short))?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn harmony_short_id_rejects_wrong_session_or_identity() {
+        let expected = "0123456789ABCDEF".repeat(4);
+        for wrong in ["0ea37d", "012345", "0ea37", "0ea37c0", "A8AE6E", ""] {
+            assert!(verify_recipient(&expected, &harmony_ack(wrong)).is_err());
+        }
+        for (key, value) in [
+            ("CODE", json!(1)),
+            ("PKG_NAME", json!("another.package")),
+            ("ROUTE_TYPE", json!(2)),
+            ("DEVICE_ID", Value::Null),
+            ("DEVICE_ID", json!(123456)),
+        ] {
+            let mut ack = harmony_ack("0ea37c");
+            ack[key] = value;
+            ack["PEER_NETWORK_ID"] = json!(expected);
+            assert!(verify_recipient(&expected, &ack).is_err());
+        }
+        assert!(verify_recipient("", &harmony_ack("")).is_err());
+    }
+
     #[test]
     fn require_explicit_bounded_invitation() {
         for count in ["0", "4097", "-1", "abc"] {

@@ -75,7 +75,7 @@ fn desktop_to_mobile_requires_consent_and_preserves_contents() -> Result<()> {
     for (n, consent) in [(1, false), (1, true), (37, true)] {
         let server = TcpListener::bind("127.0.0.1:0")?;
         let target = peer(server.local_addr()?.port());
-        let identity = mobile.identity.id.clone();
+        let identity = discovery::selected_id(&mobile.identity.id);
         let items = files(dir.path(), n);
         let sender = desktop.clone();
         let receiver = mobile.clone();
@@ -220,5 +220,69 @@ fn cancelling_the_sender_closes_the_prompt_without_writing() -> Result<()> {
     assert!(sending.join().unwrap().is_err());
     handle.join().unwrap()?;
     assert!(!dir.path().join("Inbox").exists());
+    Ok(())
+}
+
+#[test]
+fn account_probe_does_not_block_a_phone_offer() -> Result<()> {
+    use std::io::Write;
+    let dir = tempfile::tempdir()?;
+    let (phone, _) = endpoint(dir.path(), true)?;
+    let (desktop, events) = endpoint(dir.path(), false)?;
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let addr = listener.local_addr()?;
+    let mut probe = TcpStream::connect(addr)?;
+    probe.set_read_timeout(Some(Duration::from_secs(3)))?;
+    probe.write_all(&wire::frame(1, 1, 0, br#"{"AUTH_START_STATE":1}"#)?)?;
+    desktop.start_incoming(listener.accept()?.0, "probe".into());
+
+    let items = files(dir.path(), 1);
+    let send = || -> Result<_> {
+        let sender = phone.clone();
+        let expected = desktop.identity.id.clone();
+        let items = items.clone();
+        let sending = thread::spawn(move || {
+            sender.send(&Job::default(), &peer(addr.port()), &expected, &items)
+        });
+        desktop.start_incoming(listener.accept()?.0, "phone".into());
+        Ok(sending)
+    };
+    let first = send()?;
+    let prompt = offer(&events)?;
+    // A second genuine offer must not displace or share the first decision.
+    assert!(send()?.join().unwrap().is_err());
+    assert!(events.try_recv().is_err());
+    assert!(!dir.path().join("Inbox").exists());
+    desktop.answer(&prompt.offer_id, true).unwrap();
+    assert_eq!(first.join().unwrap()?.bytes, prompt.bytes);
+    assert_eq!(
+        fs::read(dir.path().join("Inbox").join(&items[0].name))?,
+        fs::read(&items[0].resource)?
+    );
+    desktop.shutdown();
+    assert_eq!(probe.peek(&mut [0])?, 0);
+    Ok(())
+}
+
+#[test]
+fn idle_connections_are_bounded_and_cancelled_on_shutdown() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (host, events) = endpoint(dir.path(), false)?;
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let connect = || -> Result<TcpStream> {
+        let client = TcpStream::connect(listener.local_addr()?)?;
+        client.set_read_timeout(Some(Duration::from_secs(3)))?;
+        host.start_incoming(listener.accept()?.0, "probe".into());
+        Ok(client)
+    };
+    let clients = (0..MAX_INCOMING)
+        .map(|_| connect())
+        .collect::<Result<Vec<_>>>()?;
+    assert_eq!(connect()?.peek(&mut [0])?, 0);
+    host.shutdown();
+    for client in clients {
+        assert_eq!(client.peek(&mut [0])?, 0);
+    }
+    assert!(events.try_recv().is_err());
     Ok(())
 }

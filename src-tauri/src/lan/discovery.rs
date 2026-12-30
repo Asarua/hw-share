@@ -310,6 +310,24 @@ fn run(state: &Shared, socket: UdpSocket, device: Device) {
     }
 }
 
+// Exercise the same ID path as a selection in the UI, without advertising on the LAN.
+#[cfg(test)]
+pub(super) fn selected_id(id: &str) -> String {
+    let host = Ipv4Addr::new(192, 168, 1, 12);
+    let device = Device {
+        id: id.into(),
+        name: "Phone".into(),
+        mobile: true,
+    };
+    let packet = device.encode(host, Message::Answer);
+    let (advert, _) = coap::decode(&packet, host).unwrap();
+    let now = Instant::now();
+    let mut book = Book::default();
+    book.observe(advert, now);
+    let peer = book.peers(now).pop().unwrap();
+    book.resolve(&peer, now).unwrap()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -113,11 +113,26 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_opener::init())
         .on_window_event(desktop::window_event);
+    let context = tauri::generate_context!();
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    let context = {
+        let mut context = context;
+        if let Some(main) = context
+            .config_mut()
+            .app
+            .windows
+            .iter_mut()
+            .find(|w| w.label == "main")
+        {
+            main.decorations = false;
+        }
+        context
+    };
     builder
         .plugin(tauri_plugin_dialog::init())
         .setup(setup)
         .invoke_handler(tauri::generate_handler![request, list_inbox])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("HW Share initialization failed")
         .run(|app, event| {
             #[cfg(target_os = "macos")]

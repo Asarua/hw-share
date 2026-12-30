@@ -1,4 +1,4 @@
-# HW Share 0.1.0 开发指南
+# HW Share 0.1.1 开发指南
 
 [项目首页](../README.md) · [安全与隐私](../SECURITY.md) · [许可范围](../LICENSE) · [第三方声明](../THIRD_PARTY_NOTICES.md)
 
@@ -56,7 +56,7 @@ pnpm run package
 
 [构建与发布工作流](../.github/workflows/tauri-desktop.yml) 在推送到 `main`、打开或更新 PR 以及手动运行时构建十个目标。只有推送到 `main` 会尝试发布。
 
-1. 发布新版本时，将 [package.json](../package.json)、[Tauri 配置](../src-tauri/tauri.conf.json) 和 [Cargo.toml](../src-tauri/Cargo.toml) 中的应用版本设为同一稳定版本号，例如 `0.1.0`。运行 `cargo metadata --manifest-path src-tauri/Cargo.toml --format-version 1` 更新 [Cargo.lock](../src-tauri/Cargo.lock)。一起提交并推送到 `main`，无需手动创建标签或 Release。
+1. 发布新版本时，将 [package.json](../package.json)、[Tauri 配置](../src-tauri/tauri.conf.json) 和 [Cargo.toml](../src-tauri/Cargo.toml) 中的应用版本设为同一稳定版本号，例如 `0.1.1`。运行 `cargo metadata --manifest-path src-tauri/Cargo.toml --format-version 1` 更新 [Cargo.lock](../src-tauri/Cargo.lock)。一起提交并推送到 `main`，无需手动创建标签或 Release。
 2. 六个桌面目标运行测试并打包，四个移动目标在临时工作区初始化原生工程，分别编译 Android ARM64、x86、x86_64 的 APK 和 iOS ARM64 的 IPA。十个构建任务全部成功后，发布任务检查本次提交是否仍是 `main` 最新提交，以及版本是否已经发布。已经发布过的版本会保留原文件，普通推送仍可在 Actions 下载本轮构建。
 3. 发布任务按平台及架构收集 16 个文件，生成 `SHA256SUMS.txt`，使用本次提交创建 `v<版本号>` 标签，上传完成后发布到 [GitHub Releases](https://github.com/Asarua/hw-share/releases)。仅发布任务有 `contents: write` 权限，使用 GitHub 自动提供的令牌，无需另存个人令牌。
 

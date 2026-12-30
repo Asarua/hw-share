@@ -193,11 +193,15 @@ impl<'a> Control<'a> {
         Ok(())
     }
     fn meta(&mut self, reply: Option<Header>, receiver: bool) -> Result<()> {
-        let apple = receiver || self.session.apple;
-        let h = if apple { None } else { reply }.unwrap_or_else(|| (META, 5, ticket(), 0, 0));
+        let h = match reply {
+            Some(header) if !receiver && !self.session.apple => header,
+            _ => (META, 5, ticket(), 0, 0),
+        };
         let mut msg = json!({"DEVICE_NAME":self.name, "DEVICE_TYPE_ID":if self.mobile{14}else{12},
             "META_NODE_ID":if receiver{&self.id.hash_sha256}else{&self.id.node},"FLAG":100});
-        if apple {
+        // Harmony peers select the extended preview header if we advertise
+        // concurrent meta sessions. raw_channel uses the standard 24-byte header.
+        if self.session.apple {
             msg["META_AUTH_CAPA"] = json!(1);
             msg["TOKEN_ID"] = json!(format!("{:064}", 1));
         }
@@ -491,5 +495,35 @@ impl<'a> Control<'a> {
             }
         }
         bail!("未能建立文件通道。")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn receiver_advertises_only_the_peers_preview_profile() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let id = Identity::load(&temp.path().join("test.pem"))?;
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let job = Job::default();
+        let client = job.connect(listener.local_addr()?)?;
+        let server = job.track(listener.accept()?.0)?;
+        let key = random::<32>();
+        for apple in [false, true] {
+            let session = Session { key, apple };
+            let mut ctl = Control::new(&server, &id, "Desktop", false, &job, session)?;
+            ctl.meta(Some((META, 5, 7, 0, 0)), true)?;
+            let (header, body) = open_channel(&read_frame(&mut client.as_ref())?, &key)?;
+            assert_eq!(header.0, META);
+            let info = decode(&body)?;
+            assert_eq!(info["META_NODE_ID"], id.hash_sha256);
+            assert_eq!(info.get("META_AUTH_CAPA").is_some(), apple);
+            assert_eq!(info.get("TOKEN_ID").is_some(), apple);
+            let (ack, _) = open_channel(&read_frame(&mut client.as_ref())?, &key)?;
+            assert_eq!((ack.0, ack.2), (META_ACK, header.2));
+        }
+        Ok(())
     }
 }

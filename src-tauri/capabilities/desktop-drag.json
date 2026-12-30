@@ -1,0 +1,10 @@
+{
+  "identifier": "desktop-drag",
+  "description": "Move or double-click the main desktop title bar.",
+  "platforms": ["windows", "linux", "macOS"],
+  "windows": ["main"],
+  "permissions": [
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize"
+  ]
+}

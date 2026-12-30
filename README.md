@@ -8,7 +8,10 @@
 > 主体代码采用 MIT 许可。客户端包含 StarRiver 模块，**完整版本仅限非商业用途**。使用或分发前请阅读 [LICENSE](LICENSE) 和 [第三方声明](THIRD_PARTY_NOTICES.md)。
 
 <p align="center">
-  <img src="docs/images/desktop.png" width="74%" alt="桌面端在左右两栏查看附近设备和待发送文件">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/desktop-dark.png">
+    <img src="docs/images/desktop.png" width="74%" alt="桌面端在左侧雷达中选择附近设备，在右侧核对接收方和待发文件">
+  </picture>
   <img src="docs/images/mobile.png" width="23%" alt="移动端纵向排列设备和文件，底部提供页面导航">
 </p>
 
@@ -18,7 +21,7 @@
 
 [GitHub Releases](https://github.com/Asarua/hw-share/releases) 提供 Windows 和 Linux 的 x64、ARM64 版本，以及 macOS 的 Intel 和 Apple 芯片版本。可用同一版本的 `SHA256SUMS.txt` 校验文件。桌面包未配置开发者签名，Android（ARM64、x86、x86_64）和 iOS（ARM64）安装包供开发者签名后测试。
 
-HW Share 0.1.0 使用 StarRiver / DFile 进行局域网互传。两端需要运行兼容的客户端，并允许局域网访问。
+HW Share 0.1.1 使用 StarRiver / DFile 进行局域网互传。两端需要运行兼容的客户端，并允许局域网访问。
 
 1. **开启共享。** 共享默认关闭。可先在「偏好设置」更改设备名称，再打开「局域网共享」。对方也需要开启共享。
 2. **选定设备。** 在「附近设备」中点选接收方。同名设备请与对方核对地址。刷新、设备离线或地址变更后，需要重新选择。
@@ -28,6 +31,8 @@ HW Share 0.1.0 使用 StarRiver / DFile 进行局域网互传。两端需要运�
 桌面端默认将文件保存在下载目录下的 `HW Share` 文件夹。关闭共享后可更改接收目录。移动端请在「偏好设置 → 收件箱」中查看收到的文件，点击「另存为」可导出到系统文件夹。收发时请保持应用在前台。
 
 **从旧版切换**　HW Share 使用独立的应用标识。旧版偏好设置、设备身份和收件箱不会自动迁移。请先在旧版导出需要保留的移动端文件，关闭旧版共享，再在 HW Share 中设置设备名称和接收位置。
+
+**桌面操作**　拖动顶栏空白处可移动窗口，双击可最大化或还原。发现设备后，可在「附近设备」右上角切换雷达和列表。超过 4 台时自动使用列表。界面跟随系统切换浅色和深色模式。
 
 **使用系统托盘**　在支持托盘的桌面上，可在「偏好设置」中切换「启用系统托盘」。启用后，关闭窗口会将应用隐藏到托盘，已开启的共享仍然有效。要停止收发，请关闭共享或从托盘菜单退出应用。关闭托盘功能后，关闭窗口会退出应用。
 
@@ -39,9 +44,9 @@ HW Share 0.1.0 使用 StarRiver / DFile 进行局域网互传。两端需要运�
 
 | 平台 | 界面与系统能力 | 使用条件 |
 | --- | --- | --- |
-| Windows | 桌面双栏、拖放、可选托盘 | 需要 WebView2 |
-| macOS | 桌面双栏、拖放、可选托盘 | 允许本地网络访问 |
-| Linux | 桌面双栏、拖放、可选托盘 | 托盘可用性取决于桌面环境和 AppIndicator 支持 |
+| Windows | 内嵌窗口按钮、拖放、可选托盘 | 需要 WebView2 |
+| macOS | 原生窗口按钮、拖放、可选托盘 | 允许本地网络访问 |
+| Linux | 内嵌窗口按钮、拖放、可选托盘 | 托盘可用性取决于桌面环境和 AppIndicator 支持 |
 | Android | 底部导航、系统选文件、应用内收件 | 需要网络权限和前台运行 |
 | iOS | 底部导航、系统选文件、应用内收件 | 需要本地网络授权和包含组播权限的签名配置 |
 

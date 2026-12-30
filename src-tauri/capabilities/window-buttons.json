@@ -1,0 +1,12 @@
+{
+  "identifier": "window-buttons",
+  "description": "Window controls on desktops with a custom frame.",
+  "platforms": ["windows", "linux"],
+  "windows": ["main"],
+  "permissions": [
+    "core:window:allow-is-maximized",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close"
+  ]
+}

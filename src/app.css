@@ -12,7 +12,6 @@
   --tint: #edf4ff;
   --edge: #e3eaf5;
   --green: #087d68;
-  --rail: clamp(182px, 18.7vw, 242px);
   --gap: clamp(16px, 1.95vw, 28px);
   --pad: clamp(18px, 2vw, 28px);
   --gutter: clamp(22px, 3.25vw, 48px);
@@ -95,56 +94,16 @@ bdi { overflow-wrap: anywhere }
 .toggle[aria-checked="true"] span { transform: translateX(16px) }
 
 .app {
-  display: grid;
   min-height: 100vh;
   min-height: 100dvh;
-  grid-template-columns: var(--rail) minmax(0, 1fr);
   background: radial-gradient(ellipse 70% 42% at 67% -5%, #e9f2ff 0%, #f5f8fd00 100%), #f5f8fd;
 }
-.rail {
-  position: sticky;
-  top: 0;
-  height: 100vh; height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  padding: 30px 14px 18px;
-  background: #fff;
-  border-right: 1px solid var(--edge);
-}
-.brand {
-  display: flex; align-items: center; gap: 10px; padding: 0 11px;
-  font-size: clamp(19px, 1.8vw, 23px); font-weight: 720;
-  letter-spacing: -.8px;
-}
-.brand img { width: 35px; height: 35px }
-nav { display: grid; gap: 7px; margin-top: 44px }
-nav button {
-  justify-content: flex-start; padding: 0 17px; gap: 13px;
-  min-height: 46px; border-radius: 12px;
-  color: #516683; font-weight: 520;
-}
-nav svg { width: 20px; height: 20px }
-nav button:hover, .identity:hover { background: #f5f8fd }
-nav button[aria-current] { color: #165de4; font-weight: 650; background: #eaf2ff }
-.identity {
-  margin-top: auto; text-align: left;
-  border: 1px solid var(--edge);
-  border-radius: 14px;
-  background: #f9fbfe;
-  padding: 13px 10px;
-  gap: 10px;
-  overflow: hidden;
-}
-.identity > svg { color: var(--muted) }
-.local-icon {
-  width: 33px; height: 33px; color: #487bdc; background: #e8f0ff;
-  flex: none; display: grid; place-items: center; border-radius: 10px;
-}
+nav button { color: #516683; font-weight: 520 }
+nav button[aria-current] { color: #165de4; font-weight: 650 }
 .lines { flex: 1; display: grid; min-width: 0; gap: 2px }
 .lines strong, .recipient strong, .activity-line > :first-child, .local-name {
   text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.identity strong { font-size: 13px }
 main {
   display: flex; flex-direction: column; gap: var(--gap);
   min-width: 0; width: 100%; max-width: 1300px;
@@ -329,9 +288,9 @@ input:disabled { color: var(--muted) }
   color: var(--blue); font-size: 19px; border-radius: 23px; border: 2px dashed #75a1f5;
 }
 .toast {
-  position: fixed; z-index: 7; bottom: 21px; left: calc(50% + var(--rail) * .5);
+  position: fixed; z-index: 7; bottom: 21px; left: 50%;
   display: flex; align-items: center; gap: 11px;
-  max-width: min(540px, calc(100% - var(--rail) - 36px));
+  max-width: min(540px, calc(100% - 36px));
   width: max-content;
   background: #1e2e50; color: white;
   transform: translateX(-50%); border-radius: 13px;
@@ -355,122 +314,92 @@ input:disabled { color: var(--muted) }
   *, *::before, *::after { animation: none !important; transition: none !important }
 }
 
-@media (min-width: 811px) and (max-width: 1040px) {
-  :root { --rail: 165px; --gutter: 20px; --pad: 17px; --gap: 15px }
-  .rail { padding-inline: 11px }
-  .brand { padding-inline: 5px; gap: 7px }
-  .brand img { width: 30px; height: 30px }
-  .identity { padding-inline: 8px; gap: 7px }
-  .local-icon { width: 30px; height: 30px }
-  .panel-head h2 { font-size: 16px; gap: 6px }
-  .panel-head .actions { gap: 6px }
+/* The native mobile layout uses safe areas, including on landscape tablets. */
+.native-mobile {
+  --gutter: clamp(14px, 4.5vw, 26px);
+  --pad: clamp(16px, 4.5vw, 22px);
+  --gap: 14px;
+  --bar: calc(64px + var(--bottom));
 }
-@media (min-width: 811px) {
-  .workspace { height: clamp(470px, calc(100vh - 136px), 674px) }
-  .activity + .workspace, .unavailable + .workspace {
-    height: clamp(460px, calc(100vh - 230px), 612px)
-  }
-  .activity + .workspace .nearby-art { max-height: 134px }
-  .activity + .workspace .discovery { gap: 10px }
+.native-mobile { padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px) }
+:where(.native-mobile) .compact-only { display: inline-block }
+:where(.native-mobile) .brand { display: none }
+:where(.native-mobile) .rail {
+  display: flex; background: white;
+  position: fixed; inset: auto 0 0;
+  z-index: 5; height: var(--bar);
+  border-right: none; border-top: 1px solid var(--edge);
+  box-shadow: 0 -2px 11px #213e7b06;
+  padding: 0 env(safe-area-inset-right, 0px) var(--bottom) env(safe-area-inset-left, 0px);
 }
-@media (min-width: 811px) and (max-height: 716px) {
-  :root { --pad: 17px }
-  .rail { padding-top: 20px }
-  main { padding-block: 19px }
-  .panel-head { margin-bottom: 12px }
-  .nearby-art { max-height: 147px }
-  .discovery { gap: 11px }
+:where(.native-mobile) nav {
+  display: flex; align-items: stretch;
+  margin: 0 auto; height: 100%; width: 100%; max-width: 600px; gap: 0;
 }
-
-/* On touch devices the navigation stays within thumb reach, with native safe areas. */
-@media (max-width: 810px), (pointer: coarse) and (hover: none) {
-  :root {
-    --rail: 0px;
-    --gutter: clamp(14px, 4.5vw, 26px);
-    --pad: clamp(16px, 4.5vw, 22px);
-    --gap: 14px;
-    --bar: calc(64px + var(--bottom));
-  }
-  .app { display: block; padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px) }
-  .compact-only { display: inline-block }
-  .brand, .identity { display: none }
-  .rail {
-    position: fixed; inset: auto 0 0;
-    z-index: 5; height: var(--bar);
-    border-right: none; border-top: 1px solid var(--edge);
-    box-shadow: 0 -2px 11px #213e7b06;
-    padding: 0 env(safe-area-inset-right, 0px) var(--bottom) env(safe-area-inset-left, 0px);
-  }
-  nav {
-    display: flex; align-items: stretch;
-    margin: 0 auto; height: 100%; width: 100%; max-width: 600px; gap: 0;
-  }
-  nav button { flex-direction: column; flex: 1; gap: 5px; justify-content: center; padding: 0; font-size: 11.5px }
-  nav svg { width: 21px; height: 21px }
-  nav button[aria-current] { background: transparent }
-  main {
-    max-width: 680px;
-    padding-top: calc(20px + env(safe-area-inset-top, 0px));
-    padding-bottom: calc(var(--bar) + 20px);
-  }
-  h1 { font-size: 21px; gap: 8px }
-  h1 img { width: 27px; height: 27px }
-  h2 { font-size: 16px; gap: 8px }
-  h3 { font-size: 17px }
-  .page-head { margin-bottom: 3px }
-  .local-name { display: block; padding-top: 5px; font-size: 12px; color: var(--muted) }
-  .service { font-size: 12px; gap: 5px }
-  .service .dot { display: none }
-  .workspace, .activity + .workspace, .unavailable + .workspace {
-    height: auto; min-height: 0;
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .panel { border-radius: 17px }
-  .panel-head { min-height: 30px; margin-bottom: 11px }
-  .discovery { gap: 6px; padding-bottom: 15px }
-  .nearby-art { width: min(63%, 185px); max-height: 115px }
-  .discovery-copy p { margin-top: 5px; font-size: 12px; max-width: none }
-  .start { margin-top: 13px }
-  .assurance { padding-top: 12px }
-  .drop-zone {
-    justify-content: flex-start; flex-direction: row;
-    padding: 13px; gap: 12px; min-height: 82px; flex: none;
-  }
-  .folder-art { width: 61px }
-  .drop-copy { text-align: left; gap: 3px }
-  .drop-copy strong { font-size: 15px }
-  .drop-copy small { font-size: 12px }
-  .drop-zone > .compact-only { margin-left: auto; height: 17px; width: 17px; color: var(--muted) }
-  .send-bar { padding-top: 17px }
-  .recipient { margin-bottom: 10px }
-  .scroll-list { flex: auto; min-height: 0; max-height: min(370px, 44vh); overscroll-behavior-y: contain }
-  .devices { margin-bottom: 11px }
-  .has-choice .device[aria-pressed="false"], .workspace.sending .nearby { display: none }
-  .files { max-height: clamp(126px, calc(100dvh - 521px - var(--bottom) - env(safe-area-inset-top, 0px)), 310px) }
-  .device { padding: 10px }
-  .btn { min-height: 43px }
-  .icon-btn { width: 37px; height: 37px }
-  .link { min-height: 37px }
-  .pref { padding-block: 20px }
-  .pref input { font-size: 16px }
-  .pref .btn { min-width: 69px; padding-inline: 15px }
-  .unavailable { padding: 10px 13px; gap: 8px; font-size: 12px }
-  .offer {
-    position: fixed; margin: auto 0 0; inset: auto 0 0;
-    width: 100%; border-radius: 23px 23px 0 0;
-  }
-  .offer-content { margin-inline: auto; max-width: 480px; padding: 24px 23px calc(22px + var(--bottom)) }
-  .toast { bottom: calc(var(--bar) + 11px) }
+:where(.native-mobile) nav button { flex-direction: column; flex: 1; min-height: 46px; gap: 5px; justify-content: center; padding: 0; font-size: 11.5px }
+:where(.native-mobile) nav svg { width: 21px; height: 21px }
+:where(.native-mobile) main {
+  max-width: 680px;
+  padding-top: calc(20px + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(var(--bar) + 20px);
 }
+:where(.native-mobile) h1 { font-size: 21px; gap: 8px }
+:where(.native-mobile) h1 img { width: 27px; height: 27px }
+:where(.native-mobile) h2 { font-size: 16px; gap: 8px }
+:where(.native-mobile) h3 { font-size: 17px }
+:where(.native-mobile) .page-head { margin-bottom: 3px }
+:where(.native-mobile) .local-name { display: block; padding-top: 5px; font-size: 12px; color: var(--muted) }
+:where(.native-mobile) .service { font-size: 12px; gap: 5px }
+:where(.native-mobile) .service .dot { display: none }
+:where(.native-mobile) .workspace {
+  height: auto; min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+:where(.native-mobile) .panel { border-radius: 17px }
+:where(.native-mobile) .panel-head { min-height: 30px; margin-bottom: 11px }
+:where(.native-mobile) .discovery { gap: 6px; padding-bottom: 15px }
+:where(.native-mobile) .nearby-art { width: min(63%, 185px); max-height: 115px }
+:where(.native-mobile) .discovery-copy p { margin-top: 5px; font-size: 12px; max-width: none }
+:where(.native-mobile) .start { margin-top: 13px }
+:where(.native-mobile) .assurance { padding-top: 12px }
+:where(.native-mobile) .drop-zone {
+  justify-content: flex-start; flex-direction: row;
+  padding: 13px; gap: 12px; min-height: 82px; flex: none;
+}
+:where(.native-mobile) .folder-art { width: 61px }
+:where(.native-mobile) .drop-copy { text-align: left; gap: 3px }
+:where(.native-mobile) .drop-copy strong { font-size: 15px }
+:where(.native-mobile) .drop-copy small { font-size: 12px }
+:where(.native-mobile) .drop-zone > .compact-only { margin-left: auto; height: 17px; width: 17px; color: var(--muted) }
+:where(.native-mobile) .send-bar { padding-top: 17px }
+:where(.native-mobile) .recipient { margin-bottom: 10px }
+:where(.native-mobile) .scroll-list { flex: auto; min-height: 0; max-height: min(370px, 44vh); overscroll-behavior-y: contain }
+:where(.native-mobile) .devices { margin-bottom: 11px }
+:where(.native-mobile) .has-choice .device[aria-pressed="false"], :where(.native-mobile) .workspace.sending .nearby { display: none }
+:where(.native-mobile) .files { max-height: clamp(126px, calc(100dvh - 521px - var(--bottom) - env(safe-area-inset-top, 0px)), 310px) }
+:where(.native-mobile) .device { padding: 10px }
+:where(.native-mobile) .btn { min-height: 43px }
+:where(.native-mobile) .icon-btn { width: 37px; height: 37px }
+:where(.native-mobile) .link { min-height: 37px }
+:where(.native-mobile) .pref { padding-block: 20px }
+:where(.native-mobile) .pref input { font-size: 16px }
+:where(.native-mobile) .pref .btn { min-width: 69px; padding-inline: 15px }
+:where(.native-mobile) .unavailable { padding: 10px 13px; gap: 8px; font-size: 12px }
+:where(.native-mobile) .offer {
+  position: fixed; margin: auto 0 0; inset: auto 0 0;
+  width: 100%; border-radius: 23px 23px 0 0;
+}
+:where(.native-mobile) .offer-content { margin-inline: auto; max-width: 480px; padding: 24px 23px calc(22px + var(--bottom)) }
+:where(.native-mobile) .toast { bottom: calc(var(--bar) + 11px) }
 @media (max-width: 365px) {
-  .page-head h1 { font-size: 18px }
-  h2 { gap: 5px; font-size: 15px }
-  .panel-head .actions { gap: 5px }
-  .drop-zone { padding-inline: 10px; gap: 7px }
-  .folder-art { width: 49px }
-  .device-icon { width: 36px; height: 36px }
+  :where(.native-mobile) .page-head h1 { font-size: 18px }
+  :where(.native-mobile) h2 { gap: 5px; font-size: 15px }
+  :where(.native-mobile) .panel-head .actions { gap: 5px }
+  :where(.native-mobile) .drop-zone { padding-inline: 10px; gap: 7px }
+  :where(.native-mobile) .folder-art { width: 49px }
+  :where(.native-mobile) .device-icon { width: 36px; height: 36px }
 }
 @media (min-width: 520px) and (max-width: 810px) {
-  .discovery { flex-direction: row; gap: 20px; text-align: left }
-  .nearby-art { width: 34% }
+  :where(.native-mobile) .discovery { flex-direction: row; gap: 20px; text-align: left }
+  :where(.native-mobile) .nearby-art { width: 34% }
 }

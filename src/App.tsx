@@ -3,12 +3,14 @@ import {
   AlertCircle, ArrowDownLeft, ArrowUpRight, Check, CheckCircle2,
   ChevronRight, CircleX, Download, File, FileArchive, FileAudio, FileImage, FileText,
   FileVideo, Files, FolderOpen, History, Inbox, Laptop, LoaderCircle, Monitor,
-  PencilLine, Plus, Radar, RefreshCw, Send, Settings2, ShieldCheck,
+  PencilLine, Plus, Radar, RefreshCw, Send, Settings2,
   Smartphone, Tablet, Trash2, Upload, X,
 } from 'lucide-react'
 import { useShare, type Peer, type ShareFile } from './api'
 import { FolderArt, NearbyArt } from './Illustrations'
+import { DesktopNearby, SafetyNote, WindowButtons } from './Desktop'
 import './app.css'
+import './desktop.css'
 
 type Share = ReturnType<typeof useShare>
 type Incoming = NonNullable<Share['offer']>
@@ -45,8 +47,27 @@ function Device({ peer }: { peer: Peer }) {
   </>
 }
 
-function Nearby({ app }: { app: Share }) {
+function DeviceChoices({ app, locked }: { app: Share; locked: boolean }) {
+  return (
+    <div className="scroll-list devices" role="group" aria-label="选择接收设备">
+      {app.peers.map(peer => {
+        const selected = peer.id === app.selected?.id
+        return (
+          <button key={peer.id} className="device" disabled={locked} aria-pressed={selected}
+            onClick={() => app.select(selected ? null : peer)}>
+            <Device peer={peer} />
+            <span className="choice">{selected && <Check size={13} strokeWidth={3} />}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function Nearby({ app, desktop, edit }: { app: Share; desktop: boolean; edit: () => void }) {
   const locked = !app.available || app.busy || app.sending
+  const devices = <DeviceChoices app={app} locked={locked} />
+  if (desktop) return <DesktopNearby app={app} devices={devices} edit={edit} />
   return (
     <section className={app.selected ? 'panel nearby has-choice' : 'panel nearby'}>
       <div className="panel-head">
@@ -59,18 +80,7 @@ function Nearby({ app }: { app: Share }) {
       </div>
 
       {app.running && app.peers.length > 0
-        ? <div className="scroll-list devices" role="group" aria-label="选择接收设备">
-            {app.peers.map(peer => {
-              const selected = peer.id === app.selected?.id
-              return (
-                <button key={peer.id} className="device" disabled={locked} aria-pressed={selected}
-                  onClick={() => app.select(selected ? null : peer)}>
-                  <Device peer={peer} />
-                  <span className="choice">{selected && <Check size={13} strokeWidth={3} />}</span>
-                </button>
-              )
-            })}
-          </div>
+        ? devices
         : <div className="discovery">
             <NearbyArt active={app.running} />
             <div className="discovery-copy">
@@ -81,7 +91,7 @@ function Nearby({ app }: { app: Share }) {
               </button>}
             </div>
           </div>}
-      <div className="assurance"><ShieldCheck />每次收件都需要你确认</div>
+      <SafetyNote />
     </section>
   )
 }
@@ -97,7 +107,7 @@ function FileType({ file }: { file: ShareFile }) {
   return <span className={`file-icon ${color}`}><Icon /></span>
 }
 
-function Composer({ app }: { app: Share }) {
+function Composer({ app, desktop }: { app: Share; desktop: boolean }) {
   const total = app.files.reduce((sum, file) => sum + file.size, 0)
   const count = app.files.length
   const locked = !app.available || app.sending || app.busy
@@ -115,10 +125,13 @@ function Composer({ app }: { app: Share }) {
       {count === 0
         ? <button className="drop-zone" onClick={app.pickFiles} disabled={locked}>
             <FolderArt />
-            <span className="drop-copy">
+            {desktop ? <span className="drop-copy">
+              <strong>拖放文件到这里</strong>
+              <span className="pick-label"><Plus />选择文件</span>
+            </span> : <span className="drop-copy">
               <strong>选择文件</strong>
               <small>{app.mobile ? '从本机添加要发送的文件' : '也可以将文件拖到这里'}</small>
-            </span>
+            </span>}
             <ChevronRight className="compact-only" />
           </button>
         : <div className="scroll-list files">
@@ -142,6 +155,7 @@ function Composer({ app }: { app: Share }) {
           onClick={app.send}>
           <Send />{app.sending ? '正在发送' : '发送文件'}{count > 0 && <span>· {size(total)}</span>}
         </button>
+        {desktop && <SafetyNote />}
       </div>
     </section>
   )
@@ -297,7 +311,9 @@ function Activity({ app }: { app: Share }) {
   )
 }
 
-function OfferDialog({ offer, answer }: { offer: Incoming; answer: Share['answer'] }) {
+function OfferDialog({ offer, answer, windowButtons }: {
+  offer: Incoming; answer: Share['answer']; windowButtons: boolean
+}) {
   const dialog = useRef<HTMLDialogElement>(null)
   const remaining = () => Math.max(0, Math.ceil((offer.expiresAt - Date.now()) / 1000))
   const [seconds, setSeconds] = useState(remaining)
@@ -332,6 +348,9 @@ function OfferDialog({ offer, answer }: { offer: Incoming; answer: Share['answer
           <button disabled={sent || seconds === 0} className="btn primary" onClick={() => respond(true)}>接收</button>
         </div>
       </div>
+      {windowButtons && <div className="offer-caption" data-tauri-drag-region="deep">
+        <WindowButtons />
+      </div>}
     </dialog>
   )
 }
@@ -340,40 +359,48 @@ export default function App() {
   const app = useShare()
   const [page, setPage] = useState<Page>('share')
   const title = pages.find(item => item.id === page)!.title
-  const LocalDevice = app.mobile ? Smartphone : Monitor
   useEffect(() => {
     if (app.dragging) setPage('share')
   }, [app.dragging])
 
+  const desktop = !app.mobile
+  const brandName = <div className="brand"><img src={brand} alt="" draggable={false} />{app.productName}</div>
+  const navigation = (
+    <nav aria-label="主导航">
+      {pages.map(({ id, title, icon: Icon }) => <button key={id} onClick={() => setPage(id)}
+        aria-current={id === page ? 'page' : undefined}>
+        <Icon />{title}
+      </button>)}
+    </nav>
+  )
+  const service = (
+    <div className="service">
+      <span className={app.running ? 'dot active' : 'dot'} />
+      <span>{app.busy ? '处理中' : app.running ? '共享中' : '共享已关闭'}</span>
+      <Switch label="局域网共享" on={app.running}
+        disabled={!app.available || app.busy || app.sending} toggle={app.toggleService} />
+    </div>
+  )
+  const hasButtons = app.platform === 'windows' || app.platform === 'linux'
   return (
-    <div className={app.mobile ? 'app native-mobile' : 'app'}>
-      <aside className="rail">
-        <div className="brand"><img src={brand} alt="" />{app.productName}</div>
-        <nav aria-label="主导航">
-          {pages.map(({ id, title, icon: Icon }) => <button key={id} onClick={() => setPage(id)}
-            aria-current={id === page ? 'page' : undefined}>
-            <Icon />{title}
-          </button>)}
-        </nav>
-        <button className="identity" onClick={() => setPage('settings')} title="设置本机名称">
-          <span className="local-icon"><LocalDevice size={19}/></span>
-          <span className="lines"><small>本机</small><strong dir="auto">{app.name || '未命名设备'}</strong></span>
-          <ChevronRight size={15}/>
-        </button>
-      </aside>
-      <main>
-        <header className="page-head">
+    <div className={desktop ? 'app desktop' : 'app native-mobile'} data-platform={app.platform}>
+      {desktop ? <header className="titlebar" data-tauri-drag-region="deep">
+        {brandName}
+        {navigation}
+        {service}
+        {hasButtons && <div className={app.offer ? 'hidden-caption' : undefined}><WindowButtons /></div>}
+      </header> : <aside className="rail">
+        {brandName}
+        {navigation}
+      </aside>}
+      <main aria-label={title}>
+        {!desktop && <header className="page-head">
           <div>
             <h1><img className="compact-only" src={brand} alt=""/>{title}</h1>
             <span className="compact-only local-name" dir="auto">{app.name}</span>
           </div>
-          <div className="service">
-            <span className={app.running ? 'dot active' : 'dot'} />
-            <span>{app.busy ? '处理中' : app.running ? '共享中' : '共享已关闭'}</span>
-            <Switch label="局域网共享" on={app.running}
-              disabled={!app.available || app.busy || app.sending} toggle={app.toggleService} />
-          </div>
-        </header>
+          {service}
+        </header>}
 
         {!app.available && (app.revision >= 0 || app.error) &&
           <div role="status" className="unavailable">
@@ -382,14 +409,14 @@ export default function App() {
           </div>}
         <Activity app={app} />
         {page === 'share' && <div className={app.sending ? 'workspace sending' : 'workspace'}>
-          <Nearby app={app} />
-          <Composer app={app} />
+          <Nearby app={app} desktop={desktop} edit={() => setPage('settings')} />
+          <Composer app={app} desktop={desktop} />
         </div>}
         {page === 'history' && <Transfers app={app} />}
         {page === 'settings' && <Preferences app={app} />}
       </main>
 
-      {app.offer && <OfferDialog key={app.offer.offerId} offer={app.offer} answer={app.answer} />}
+      {app.offer && <OfferDialog key={app.offer.offerId} offer={app.offer} answer={app.answer} windowButtons={hasButtons} />}
       {app.dragging && !app.sending && !app.offer && <div className="drop-cover">
         <div><Upload size={30} /><strong>松开以添加文件</strong></div>
       </div>}

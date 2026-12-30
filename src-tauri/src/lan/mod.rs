@@ -26,6 +26,8 @@ use wire::Identity;
 
 type Events = Arc<dyn Fn(TransferEvent) + Send + Sync>;
 const WINDOW: Duration = Duration::from_secs(30);
+// Huawei Share can open account probes and the transfer on separate sockets.
+const MAX_INCOMING: usize = 8;
 
 pub struct Lan {
     private_dir: PathBuf,
@@ -45,7 +47,8 @@ struct Endpoint {
     events: Events,
     stopped: AtomicBool,
     pending: Mutex<Option<Decision>>,
-    incoming: Mutex<Option<Arc<Job>>>,
+    incoming: Mutex<Vec<Weak<Job>>>,
+    receiving: Mutex<()>,
     outgoing: Mutex<Option<Arc<Job>>>,
 }
 struct Decision {
@@ -110,7 +113,8 @@ impl Endpoint {
             events,
             stopped: false.into(),
             pending: Mutex::new(None),
-            incoming: Mutex::new(None),
+            incoming: Mutex::new(Vec::new()),
+            receiving: Mutex::new(()),
             outgoing: Mutex::new(None),
         }
     }
@@ -125,10 +129,12 @@ impl Endpoint {
     fn shutdown(&self) {
         self.stopped.store(true, Ordering::Release);
         self.pending.lock().unwrap().take();
-        for slot in [&self.incoming, &self.outgoing] {
-            if let Some(job) = slot.lock().unwrap().as_ref() {
-                job.cancel();
-            }
+        let incoming = std::mem::take(&mut *self.incoming.lock().unwrap());
+        for job in incoming.into_iter().filter_map(|weak| weak.upgrade()) {
+            job.cancel();
+        }
+        if let Some(job) = self.outgoing.lock().unwrap().as_ref() {
+            job.cancel();
         }
     }
     fn answer(&self, id: &str, accept: bool) -> Res<()> {
@@ -228,6 +234,12 @@ impl Endpoint {
             job,
             session,
         )?;
+        // Only a valid offer can hold the receive slot. Keep it through the
+        // decision and the entire transfer so prompts and files cannot overlap.
+        let Ok(_receiving) = self.receiving.try_lock() else {
+            let _ = ctl.decide(false);
+            return Ok(());
+        };
         if !self.confirm(&tcp, &invite, WINDOW)? {
             let _ = ctl.decide(false);
             return Ok(());
@@ -293,6 +305,25 @@ impl Endpoint {
             bytes,
         })
     }
+    fn start_incoming(self: &Arc<Self>, socket: TcpStream, name: String) {
+        let job = Arc::new(Job::default());
+        {
+            let mut incoming = self.incoming.lock().unwrap();
+            incoming.retain(|weak| weak.strong_count() > 0);
+            if !self.alive() || incoming.len() >= MAX_INCOMING {
+                return;
+            }
+            // The worker owns the job. A finished worker or failed spawn
+            // releases its slot without touching other connections.
+            incoming.push(Arc::downgrade(&job));
+        }
+        let endpoint = self.clone();
+        let _ = thread::Builder::new()
+            .name("lan-recv".into())
+            .spawn(move || {
+                let _ = endpoint.receive(&job, socket, &name);
+            });
+    }
     fn listen(self: Arc<Self>, listener: TcpListener, discovery: Arc<Discovery>) {
         while self.alive() {
             match listener.accept() {
@@ -303,24 +334,7 @@ impl Endpoint {
                     let name = discovery
                         .name_for(addr.ip())
                         .unwrap_or_else(|| "附近设备".into());
-                    let job = Arc::new(Job::default());
-                    {
-                        let mut incoming = self.incoming.lock().unwrap();
-                        if incoming.is_some() || !self.alive() {
-                            continue;
-                        }
-                        *incoming = Some(job.clone());
-                    }
-                    let endpoint = self.clone();
-                    let spawned = thread::Builder::new()
-                        .name("lan-recv".into())
-                        .spawn(move || {
-                            let _ = endpoint.receive(&job, socket, &name);
-                            endpoint.incoming.lock().unwrap().take();
-                        });
-                    if spawned.is_err() {
-                        self.incoming.lock().unwrap().take();
-                    }
+                    self.start_incoming(socket, name);
                 }
                 Err(e) if e.kind() == ErrorKind::WouldBlock => {
                     thread::sleep(Duration::from_millis(55))
