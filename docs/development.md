@@ -1,4 +1,4 @@
-# HW Share 0.4.0 开发指南
+# HW Share 0.1.0 开发指南
 
 [项目首页](../README.md) · [安全与隐私](../SECURITY.md) · [许可范围](../LICENSE) · [第三方声明](../THIRD_PARTY_NOTICES.md)
 
@@ -52,6 +52,22 @@ pnpm run package
 
 更新前端依赖时，使用 `pnpm add` 或 `pnpm remove`，将更新后的依赖声明和锁文件一起提交。依赖的安装脚本在 [pnpm-workspace.yaml](../pnpm-workspace.yaml) 中按需授权。
 
+### 自动发布
+
+[构建与发布工作流](../.github/workflows/tauri-desktop.yml) 在推送到 `main`、打开或更新 PR 以及手动运行时构建十个目标。只有推送到 `main` 会尝试发布。
+
+1. 发布新版本时，将 [package.json](../package.json)、[Tauri 配置](../src-tauri/tauri.conf.json) 和 [Cargo.toml](../src-tauri/Cargo.toml) 中的应用版本设为同一稳定版本号，例如 `0.1.0`。运行 `cargo metadata --manifest-path src-tauri/Cargo.toml --format-version 1` 更新 [Cargo.lock](../src-tauri/Cargo.lock)。一起提交并推送到 `main`，无需手动创建标签或 Release。
+2. 六个桌面目标运行测试并打包，四个移动目标在临时工作区初始化原生工程，分别编译 Android ARM64、x86、x86_64 的 APK 和 iOS ARM64 的 IPA。十个构建任务全部成功后，发布任务检查本次提交是否仍是 `main` 最新提交，以及版本是否已经发布。已经发布过的版本会保留原文件，普通推送仍可在 Actions 下载本轮构建。
+3. 发布任务按平台及架构收集 16 个文件，生成 `SHA256SUMS.txt`，使用本次提交创建 `v<版本号>` 标签，上传完成后发布到 [GitHub Releases](https://github.com/Asarua/hw-share/releases)。仅发布任务有 `contents: write` 权限，使用 GitHub 自动提供的令牌，无需另存个人令牌。
+
+Windows x64 和 ARM64 分别在 `windows-2022` 和 `windows-11-arm` 上原生构建，均生成 NSIS 安装程序和便携 ZIP。工作流校验 `hw-share.exe` 的 PE 架构。[Tauri 的 ARM64 版 NSIS 安装器](https://v2.tauri.app/distribute/windows-installer/#building-for-different-architectures) 自身仍是 x86 程序，安装的应用为原生 ARM64。
+
+Linux x64 和 ARM64 分别在 `ubuntu-22.04` 和 `ubuntu-22.04-arm` 上[原生构建 AppImage](https://v2.tauri.app/distribute/appimage/#appimages-for-arm-based-devices)。上传前会检查 DEB 的架构和 AppImage 的 ELF 头。下载时根据 `uname -m` 的结果选择 `linux-x64`（`x86_64`）或 `linux-arm64`（`aarch64`），运行 AppImage 前请先授予文件执行权限。
+
+若发布前已有同名草稿或孤立标签，任务会停止，避免覆盖。若上传中断，请先核对草稿、标签与目标提交，再决定是否重试原任务。桌面包未配置开发者签名和 macOS 公证，移动端需要签名及相应平台权限后才能真机验证。
+
+本地可用 Python 3.11 及以上版本运行 `python -B .github/scripts/test_release.py` 离线检查发布规则，不访问 GitHub。
+
 ## 共用业务与平台接口
 
 | 位置 | 职责 |
@@ -83,7 +99,15 @@ pnpm tauri android dev
 pnpm tauri android build
 ```
 
-检查生成的 `AndroidManifest.xml` 是否声明 `android.permission.INTERNET`。如果将 `targetSdk` 升至 37 或更高，按 [Android 局域网权限说明](https://developer.android.com/privacy-and-security/local-network-permission) 补充 `ACCESS_LOCAL_NETWORK` 声明和运行时授权，并验证拒绝和撤销权限时的行为。选择文档后，平台层负责读取系统授予的资源，不能把 `content://` 地址当作文件系统路径。
+如需只构建一种架构，运行 `pnpm tauri android build --apk --split-per-abi --target i686`，将 `i686` 替换为下表对应的目标。工作流逐个构建并核对 APK 内原生库的 ABI。
+
+| Android ABI | Rust 目标 | Tauri `--target` | 发布文件后缀 |
+| --- | --- | --- | --- |
+| `arm64-v8a` | `aarch64-linux-android` | `aarch64` | `android-arm64-unsigned.apk` |
+| `x86` | `i686-linux-android` | `i686` | `android-x86-unsigned.apk` |
+| `x86_64` | `x86_64-linux-android` | `x86_64` | `android-x86_64-unsigned.apk` |
+
+检查生成的 `AndroidManifest.xml` 是否声明 `android.permission.INTERNET`。若生成项目的 `targetSdk` 为 37 或更高，按 [Android 局域网权限说明](https://developer.android.com/privacy-and-security/local-network-permission) 补充 `ACCESS_LOCAL_NETWORK` 声明和运行时授权，并验证拒绝和撤销权限时的行为。选择文档后，平台层负责读取系统授予的资源，不能把 `content://` 地址当作文件系统路径。
 
 ### iOS
 

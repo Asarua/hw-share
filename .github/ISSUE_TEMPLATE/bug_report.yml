@@ -12,7 +12,7 @@ body:
     id: version
     attributes:
       label: "HW Share 版本"
-      placeholder: "例如 0.4.0 或构建所用的提交编号"
+      placeholder: "例如 0.1.0 或构建所用的提交编号"
     validations:
       required: true
   - type: dropdown

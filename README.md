@@ -2,7 +2,7 @@
 
 在同一局域网内发现设备，手动选择接收方，再发送文件。每一批来件都需要单独确认，30 秒内未确认会自动拒收。
 
-[快速上手](#快速上手) · [平台支持](#平台支持) · [开发与构建](docs/development.md) · [安全与隐私](SECURITY.md) · [参考项目](#参考项目) · [许可范围](#许可范围)
+[下载最新版](https://github.com/Asarua/hw-share/releases/latest) · [快速上手](#快速上手) · [平台支持](#平台支持) · [开发与构建](docs/development.md) · [安全与隐私](SECURITY.md) · [参考项目](#参考项目) · [许可范围](#许可范围)
 
 > [!IMPORTANT]
 > 主体代码采用 MIT 许可。客户端包含 StarRiver 模块，**完整版本仅限非商业用途**。使用或分发前请阅读 [LICENSE](LICENSE) 和 [第三方声明](THIRD_PARTY_NOTICES.md)。
@@ -16,7 +16,9 @@
 
 ## 快速上手
 
-HW Share 0.4.0 使用 StarRiver / DFile 进行局域网互传。两端需要运行兼容的客户端，并允许局域网访问。
+[GitHub Releases](https://github.com/Asarua/hw-share/releases) 提供 Windows 和 Linux 的 x64、ARM64 版本，以及 macOS 的 Intel 和 Apple 芯片版本。可用同一版本的 `SHA256SUMS.txt` 校验文件。桌面包未配置开发者签名，Android（ARM64、x86、x86_64）和 iOS（ARM64）安装包供开发者签名后测试。
+
+HW Share 0.1.0 使用 StarRiver / DFile 进行局域网互传。两端需要运行兼容的客户端，并允许局域网访问。
 
 1. **开启共享。** 共享默认关闭。可先在「偏好设置」更改设备名称，再打开「局域网共享」。对方也需要开启共享。
 2. **选定设备。** 在「附近设备」中点选接收方。同名设备请与对方核对地址。刷新、设备离线或地址变更后，需要重新选择。
