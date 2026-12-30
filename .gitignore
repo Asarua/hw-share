@@ -5,6 +5,15 @@ dist/
 out/
 publish/
 
+# Tauri desktop / mobile
+tauri-app/node_modules/
+tauri-app/src-tauri/target/
+tauri-app/src-tauri/binaries/
+tauri-app/src-tauri/gen/schemas/
+tauri-app/.vite/
+tauri-app/coverage/
+tauri-app/.env*.local
+
 # IDE & Editor
 .vs/
 .vscode/

@@ -49,15 +49,15 @@ public sealed class ServiceIpcRequest
     public string Token { get; set; } = string.Empty;
 
     /// <summary>
-    /// One of <c>status</c>, <c>reload</c>, <c>discover</c>, <c>send</c> or
-    /// <c>enqueue_send</c>.
+    /// Use TransferPrompt.SendCommand / EnqueueCommand for manual sends.
+    /// The service also understands legacy callers but always prompts.
     /// </summary>
     public string Command { get; set; } = string.Empty;
 
     /// <summary>File paths for <c>send</c> / <c>enqueue_send</c>.</summary>
     public List<string>? Files { get; set; }
 
-    /// <summary>Optional previously discovered target summary.</summary>
+    /// <summary>Legacy field. Never considered evidence of a user selection.</summary>
     public string? TargetSummaryHex { get; set; }
 
     /// <summary>Optional discovery window for <c>discover</c>.</summary>
@@ -95,6 +95,9 @@ public sealed class ServiceStatusSnapshot
 {
     /// <summary>Whether the receive engine is currently advertising/listening.</summary>
     public bool Running { get; set; }
+
+    /// <summary>Absent/false on old services that choose a recipient automatically.</summary>
+    public bool ManualConfirmation { get; set; }
 
     /// <summary>Whether a send is in progress.</summary>
     public bool Sending { get; set; }

@@ -13,7 +13,7 @@ namespace Fenxiang.App.Service;
 /// Body of the <c>FenxiangService</c> Windows service (D-021).
 ///
 /// It owns the radio engine for the whole machine: it loads
-/// <c>%PROGRAMDATA%\Fenxiang\config.json</c>, starts the automatic
+/// <c>%PROGRAMDATA%\Fenxiang\config.json</c>, starts the confirmation-based
 /// receive engine when an external <c>Auth3 key file</c> is configured, publishes a
 /// loopback IPC endpoint for the non-elevated tray and Explorer context menu,
 /// and serializes every radio access (receive, discover, send) through one
@@ -36,6 +36,7 @@ public static class ServiceBackgroundRunner
     private sealed class Runner
     {
         private readonly string _dataDir;
+        private readonly IncomingConsent _incoming = new();
         private readonly object _stateLock = new();
         private readonly object _queueLock = new();
         private readonly object _traceLock = new();
@@ -243,8 +244,8 @@ public static class ServiceBackgroundRunner
                 "status" => Task.FromResult(HandleStatus()),
                 "reload" => HandleReloadAsync(ct),
                 "discover" => HandleDiscoverAsync(request, ct),
-                "send" => HandleSendAsync(request, ct),
-                "enqueue_send" => Task.FromResult(HandleEnqueue(request)),
+                "send" or TransferPrompt.SendCommand => HandleSendAsync(request, ct),
+                "enqueue_send" or TransferPrompt.EnqueueCommand => Task.FromResult(HandleEnqueue(request)),
                 "clear_log" => Task.FromResult(HandleClearLog()),
                 _ => Task.FromResult(ServiceIpcResponse.Failure("unknown_command")),
             };
@@ -267,6 +268,7 @@ public static class ServiceBackgroundRunner
                 {
                     Running = (_rx is { IsRunning: true })
                         || (_lanEngine is not null && _lanDiscovery is not null),
+                    ManualConfirmation = true,
                     Sending = _sending,
                     HasKey = HasUsableKey(_config),
                     StatusText = _statusText,
@@ -366,7 +368,8 @@ public static class ServiceBackgroundRunner
         private async Task<ServiceIpcResponse> HandleSendAsync(
             ServiceIpcRequest request, CancellationToken ct)
         {
-            if (request.Files is null || request.Files.Count == 0)
+            var valid = CollectValidFiles(request.Files);
+            if (valid.Count == 0 || valid.Count != request.Files?.Count)
                 return ServiceIpcResponse.Failure("file_invalid");
 
             await _radioGate.WaitAsync(ct).ConfigureAwait(false);
@@ -376,7 +379,7 @@ public static class ServiceBackgroundRunner
                 try
                 {
                     SendResult result = await ExecuteSendAsync(
-                            request.Files,
+                            valid,
                             request.AcceptTimeoutSeconds,
                             ct)
                         .ConfigureAwait(false);
@@ -411,7 +414,7 @@ public static class ServiceBackgroundRunner
         private ServiceIpcResponse HandleEnqueue(ServiceIpcRequest request)
         {
             List<string> valid = CollectValidFiles(request.Files);
-            if (valid.Count == 0)
+            if (valid.Count == 0 || valid.Count != request.Files?.Count)
                 return ServiceIpcResponse.Failure("file_invalid");
 
             int generation;
@@ -496,130 +499,94 @@ public static class ServiceBackgroundRunner
             CancellationToken ct)
         {
             SetSending(true);
-            WriteTrace("tx_start");
-
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            SetStatusText("等待选择接收设备");
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetime.Token);
             if (acceptTimeoutSeconds is > 0)
-                linked.CancelAfter(TimeSpan.FromSeconds(acceptTimeoutSeconds.Value));
+                linked.CancelAfter(TimeSpan.FromSeconds(Math.Min(acceptTimeoutSeconds.Value, 86400)));
 
-            try
+            SendResult Finish(SendResult result)
             {
-                if (_lanEngine is not null && _lanDiscovery is not null)
-                {
-                    var lanEngine = _lanEngine;
-                    var lanDiscovery = _lanDiscovery;
-                    try
-                    {
-                        var peers = lanDiscovery.GetOnlinePeers()
-                            .Where(static p => p.Accepts)
-                            .ToList();
-                        if (peers.Count == 0)
-                        {
-                            lanDiscovery.TriggerScan();
-                            var deadline = DateTime.UtcNow.AddMilliseconds(1_500);
-                            while (DateTime.UtcNow < deadline)
-                            {
-                                await Task.Delay(150, linked.Token).ConfigureAwait(false);
-                                peers = lanDiscovery.GetOnlinePeers()
-                                    .Where(static p => p.Accepts)
-                                    .ToList();
-                                if (peers.Count > 0)
-                                    break;
-                            }
-                        }
-
-                        var target = peers.FirstOrDefault(
-                                static p => string.Equals(
-                                    p.Kind, "phone", StringComparison.OrdinalIgnoreCase))
-                            ?? peers.FirstOrDefault();
-                        if (target is not null)
-                        {
-                            WriteTrace("lan_tx_start");
-                            SetStatusText("正在通过局域网高速发送...");
-                            var lanRes = await lanEngine
-                                .SendFilesAsync(
-                                    target.Host,
-                                    target.Port,
-                                    target.Name,
-                                    files,
-                                    linked.Token)
-                                .ConfigureAwait(false);
-
-                            var lanResult = new SendResult(
-                                Ok: true,
-                                TargetSummaryHex: string.Empty,
-                                FileCount: lanRes.SentFiles.Count,
-                                TotalBytes: lanRes.TotalBytes,
-                                DfilePercent100: true,
-                                Stage: "lan",
-                                ErrorCode: null);
-                            RecordSendEvent(lanResult);
-                            var txMs = Math.Max(1L, lanRes.ElapsedMs);
-                            var txMb = lanRes.TotalBytes / 1048576.0;
-                            var txMbps = txMb / (txMs / 1000.0);
-                            WriteTrace(string.Format(
-                                CultureInfo.InvariantCulture,
-                                "lan_tx_done:files={0},mb={1:F2},ms={2},mbps={3:F1}",
-                                lanRes.SentFiles.Count,
-                                txMb,
-                                txMs,
-                                txMbps));
-                            UserSessionNotifier.TryNotify(
-                                "Fenxiang — 发送成功（局域网）",
-                                $"已发送 {lanRes.SentFiles.Count} 个文件");
-                            SetStatusText("发送完成");
-                            return lanResult;
-                        }
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        throw;
-                    }
-                    catch (Exception ex)
-                    {
-                        WriteTrace("lan_tx_fallback:" + ex.GetType().Name);
-                    }
-                }
-
-                var engine = new ShareSendEngine(_dataDir);
-                SendResult result = await engine
-                    .SendFilesAsync(
-                        ConfigSnapshot(),
-                        files,
-                        explicitTarget: null,
-                        status => SetStatusText(status),
-                        linked.Token)
-                    .ConfigureAwait(false);
-
                 RecordSendEvent(result);
                 WriteTrace("tx_done:" + (result.Ok ? "ok" : result.ErrorCode ?? "failed"));
-                UserSessionNotifier.TryNotify(
-                    result.Ok ? "Fenxiang — 发送成功" : "Fenxiang — 发送失败",
-                    result.Ok
-                        ? $"已发送 {result.FileCount} 个文件"
-                        : "阶段 " + result.Stage + "，代码 " + (result.ErrorCode ?? "unknown"));
-                SetStatusText(result.Ok
-                    ? "发送完成"
-                    : "发送失败: " + (result.ErrorCode ?? "unknown"));
+                string message = result.Ok ? $"已发送 {result.FileCount} 个文件" : DescribeFailure(result);
+                SetStatusText(message);
+                if (result.ErrorCode != "cancelled")
+                    UserSessionNotifier.TryNotify(result.Ok ? "Fenxiang — 发送成功" : "Fenxiang — 未完成发送", message);
                 return result;
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+
+            SendResult Fail(string stage, string error) =>
+                Finish(new(false, "", 0, 0, false, stage, error));
+
+            string stage = "choose";
+            try
+            {
+                var cfg = ConfigSnapshot();
+                var bluetooth = new ShareSendEngine(_dataDir);
+                var lan = _lanDiscovery;
+                var lanEngine = _lanEngine;
+                var picker = new OutgoingSelection(files, cfg, lan, bluetooth);
+                var id = await DesktopTransferPrompt.AskAsync(picker.Initial, picker.RefreshAsync, linked.Token)
+                    .ConfigureAwait(false);
+                linked.Token.ThrowIfCancellationRequested();
+                // The only two routes are mutually exclusive. Errors never start a different route.
+                switch (picker.Take(id))
+                {
+                    case LanRecipient peer:
+                        stage = "lan";
+                        if (lan is null || lanEngine is null || !peer.StillAvailable(lan.GetOnlinePeers()))
+                            return Fail(stage, "target_offline");
+                        SetStatusText("正在向所选设备发送（局域网）");
+                        var sent = await lanEngine.SendFilesAsync(peer.Host, peer.Port, peer.Name, files, linked.Token)
+                            .ConfigureAwait(false);
+                        return Finish(new(true, "", sent.SentFiles.Count, sent.TotalBytes, true, stage, null));
+
+                    case DiscoveredShareDevice phone:
+                        stage = "bluetooth";
+                        var result = await bluetooth.SendFilesAsync(cfg, files, phone, SetStatusText, linked.Token)
+                            .ConfigureAwait(false);
+                        return Finish(result);
+
+                    default:
+                        return Fail(stage, "cancelled");
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested || _lifetime.IsCancellationRequested)
             {
                 throw;
             }
+            catch (OperationCanceledException)
+            {
+                return Fail(stage, linked.IsCancellationRequested ? "timeout" : "peer_rejected");
+            }
             catch (Exception ex)
             {
-                var result = new SendResult(
-                    false, string.Empty, files.Count, 0, false, "internal", "internal_error");
-                RecordSendEvent(result);
-                WriteTrace("tx_failed:" + ex.GetType().Name);
-                SetStatusText("发送失败: internal_error");
-                return result;
+                WriteTrace("tx_failed:" + stage + ":" + ex.GetType().Name);
+                return Fail(stage, stage == "choose" ? "selection_failed" : "transfer_failed");
             }
             finally
             {
                 SetSending(false);
             }
+        }
+
+        private static string DescribeFailure(SendResult result) => result.ErrorCode switch
+        {
+            "cancelled" => "未确认设备，已取消发送。",
+            "target_offline" => "所选设备已离线或地址已变化。请重新选择。",
+            "peer_rejected" => "对方已拒绝或取消接收。",
+            "timeout" => "等待超时，已停止发送。",
+            "selection_failed" => "无法打开选择窗口，请检查文件和桌面会话。",
+            _ => "传输失败，已停止发送。请检查所选设备后重试。"
+        };
+
+        private Task<bool> ConfirmIncomingAsync(TransferPrompt offer, CancellationToken ct)
+        {
+            lock (_stateLock)
+                if (_sending) return Task.FromResult(false);
+
+            return _incoming.ConfirmAsync(offer,
+                static (request, token) => DesktopTransferPrompt.AskAsync(request, null, token), ct);
         }
 
         private async Task StartReceiveAsync(CancellationToken ct)
@@ -641,7 +608,7 @@ public static class ServiceBackgroundRunner
                 return;
             }
 
-            var engine = new ShareReceiveEngine(_dataDir);
+            var engine = new ShareReceiveEngine(_dataDir) { ConfirmIncomingAsync = ConfirmIncomingAsync };
             engine.OnFilesReceived += OnFilesReceived;
             engine.OnStatusChanged += OnStatusChanged;
 
@@ -726,8 +693,9 @@ public static class ServiceBackgroundRunner
                     () => ResolveReceiveDirectory(ConfigSnapshot()),
                     ip => _lanDiscovery?.GetPeerNameByHost(ip),
                     _ => { });
-                _lanEngine.OnIncomingOfferAsync =
-                    static (_, _) => Task.FromResult(true);
+                _lanEngine.OnIncomingOfferAsync = (offer, token) =>
+                    ConfirmIncomingAsync(new TransferPrompt(true, TransferPrompt.Display(offer.PeerName),
+                        $"局域网  ·  {offer.PeerIp}", offer.FileCount, offer.TotalBytes, "", 30, [], ""), token);
                 _lanEngine.ReceiveCompleted += OnLanReceiveCompleted;
                 _lanEngine.ReceiveFailed += OnLanReceiveFailed;
 
@@ -821,9 +789,9 @@ public static class ServiceBackgroundRunner
 
             var body = res.SavedFiles.Count == 1
                 ? Path.GetFileName(res.SavedFiles[0])
-                : $"已自动接收 {res.SavedFiles.Count} 个文件";
+                : $"已接收 {res.SavedFiles.Count} 个文件";
             UserSessionNotifier.TryNotify(
-                "Fenxiang — 已自动接收（局域网）",
+                "Fenxiang — 已接收（局域网）",
                 body,
                 saveDir);
         }
@@ -878,8 +846,8 @@ public static class ServiceBackgroundRunner
             WriteTrace("rx_batch_done:" + batch.FileCount.ToString(CultureInfo.InvariantCulture));
             var body = batch.FileCount == 1 && batch.FilePaths.Count > 0
                 ? Path.GetFileName(batch.FilePaths[0])
-                : $"已自动接收 {batch.FileCount} 个文件";
-            UserSessionNotifier.TryNotify("Fenxiang — 已自动接收", body, saveDir);
+                : $"已接收 {batch.FileCount} 个文件";
+            UserSessionNotifier.TryNotify("Fenxiang — 已接收", body, saveDir);
         }
 
         private void OnStatusChanged(string text) => SetStatusText(text);
@@ -911,7 +879,7 @@ public static class ServiceBackgroundRunner
                     TotalBytes = result.TotalBytes,
                     Message = result.Ok
                         ? "已发送 " + result.FileCount.ToString(CultureInfo.InvariantCulture) + " 个文件"
-                        : "发送失败: " + (result.ErrorCode ?? "unknown"),
+                        : DescribeFailure(result),
                 };
             }
         }

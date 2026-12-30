@@ -1,3 +1,27 @@
+Fenxiang / hw-share — License scope
+===================================
+
+本项目沿用 ahuaiab/fenxiang 的分模块许可。
+
+1. 除下述受限模块及另有许可的第三方内容外，项目代码和文档适用下方 MIT 许可。
+2. Fenxiang.Core/StarRiver/ 沿用上游的非商业使用限制。当前 Windows 服务版和
+   Tauri 桌面版均包含该模块。完整版本仅限个人学习与开源非商业用途使用和分发。
+3. 商用前需移除或独立替换受限模块，或取得相关权利人的商业授权。关闭功能或
+   将其拆分成独立进程不等于移除模块。其他第三方内容继续适用各自许可。
+
+The MIT grant below applies to project code and documentation except for
+Fenxiang.Core/StarRiver/ and third-party material under separate terms.
+The MIT grant does not override the noncommercial notice below. Both current
+desktop distributions include StarRiver, including the Tauri build that
+runs it through fenxiang-bridge. These are component-specific terms, not
+alternative licenses for the entire distribution.
+
+Upstream project: https://github.com/ahuaiab/fenxiang
+Original license and notice: LICENSES/Fenxiang-LICENSE.txt
+Additional attributions: THIRD_PARTY_NOTICES.md
+
+---
+
 MIT License
 
 Copyright (c) 2026 Fenxiang Contributors
@@ -36,3 +60,12 @@ noncommercial use. For any commercial use, you must first remove or replace that
 module, or obtain a commercial license from the original author.
 
 See `THIRD_PARTY_NOTICES.md` for full details.
+
+Required Notice: Copyright (c) 2026 LCH (https://github.com/SoulLinkIly/HiShare)
+
+PolyForm Noncommercial License 1.0.0
+https://polyformproject.org/licenses/noncommercial/1.0.0
+
+Keep the full HiShare license and the Required Notice with distributions
+that include the restricted module. See LICENSES/HiShare-LICENSE.md.
+Third-party components retain their respective copyrights and licenses.

@@ -1,5 +1,7 @@
 # Security Policy & Privacy Disclosure
 
+本仓库包含两个客户端。以下 Windows 服务权限、回环端口和日志路径适用于 [Windows 服务版](docs/windows.md)。[Tauri 桌面版](tauri-app/README.md) 默认关闭共享，开启后通过本地管道控制配套的协议进程，退出应用时停止该进程。两个版本的完整发行包均包含 StarRiver，使用和分发范围见 [LICENSE](LICENSE)。
+
 ## 1. 漏洞反馈 / Reporting a Vulnerability
 
 如果你在 `Fenxiang` 中发现安全漏洞（例如本地 IPC 越权、路径穿越、服务提权风险或协议解析异常），请不要直接提交公开 Issue，建议通过仓库的 **GitHub Security Advisories**（私密漏洞报告）联系维护者。我们将在确认后尽快修复并发布说明。
@@ -14,18 +16,15 @@
 - **一次性通知进程 (`--notify`)**：
   - 传输完成时，后台服务通过 `WTSQueryUserToken` + `CreateProcessAsUserW` 在当前登录用户会话（非 `SYSTEM`）中启动短暂的桌面浮窗，4.5 秒后自动退出。
 
+- **一次性传输确认窗口**　服务为每一次选择或确认创建独立的本机命名管道，验证活动会话和窗口进程。设备和文件摘要通过管道传递。过期选择、断连与未确认请求不会触发传输。
+
 ## 3. 隐私与数据声明 / Privacy
 
-- **零遥测、零联网上报**：本软件不连接任何远程服务器，不收集或上传任何使用统计、崩溃报告、设备标识或用户文件内容。
+- **网络访问**　局域网及蓝牙发现可能暴露设备名、地址和稳定标识。手动查更新时会访问 GitHub，并在请求头中包含版本。用户同意后可调用 winget 安装 7-Zip。
 - **纯本地存储**：配置、自动生成的本机 RSA 密钥对、用户自行导入的外部 `.key` 文件及运行日志仅保存在本机 `%PROGRAMDATA%\Fenxiang\`（或 `%LOCALAPPDATA%\Fenxiang\`）目录中。
-- **日志脱敏**：运行日志不记录密钥材料、无线热点口令、蓝牙 MAC 原文或用户文件名明文。
-
-> **Privacy Policy (SignPath Foundation Compliance)**: This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+- **本机隔离**　共享目录中的部分文件对本机普通用户可读。使用共享电脑时注意来件、桌面提示和接收路径的可见性。提交日志前请人工检查并脱敏。
+- **本地构建**　手动确认版由本机编译，未使用下述上游签名流程。
 
 ## 4. 代码签名策略 / Code Signing Policy
 
-- Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-- **Roles**:
-  - **Committers and reviewers**: Repository maintainers listed in GitHub repository settings.
-  - **Approvers**: Project owners designated in SignPath organization settings.
-- **Build provenance**: All signed release artifacts are built exclusively on GitHub-hosted runners (`windows-latest`) directly from public source commits in this repository via `.github/workflows/release.yml`.
+Windows 服务版沿用上游的[可选签名流程](.github/workflows/release.yml)，其中包含 [SignPath](https://signpath.io/) 与 [SignPath Foundation](https://signpath.org/) 的配置。需要另行获批并启用该流程。当前本地构建和 [Tauri 构建工作流](.github/workflows/tauri-desktop.yml) 生成的包未签名。使用前请核对实际文件的数字签名和发布来源。

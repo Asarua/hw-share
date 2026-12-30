@@ -34,6 +34,14 @@ internal sealed class StatusSettingsForm : Form
     private readonly Label _hint;
     private readonly TextBox _pathInput;
     private readonly Button _serviceButton;
+    private readonly Button _servicePower;
+    private readonly Button _sendButton;
+    private readonly CheckBox _trayBox;
+    private readonly TrayController _tray;
+    private readonly TrayPreferences _trayPreferences = new();
+    private bool _changingService;
+    private bool _refreshing;
+    private ServiceState? _serviceState;
     private readonly Button _checkUpdateButton;
     private readonly CheckBox _singleBroadcastBox;
 
@@ -41,6 +49,8 @@ internal sealed class StatusSettingsForm : Form
     private readonly bool _serviceMode;
     private readonly bool _hasStartupHint;
     private bool _updating;
+    private bool _manualServiceReady;
+    private bool _legacyService;
 
     private long? _lastReceivedSequence;
     private long? _lastSendEventSequence;
@@ -56,8 +66,11 @@ internal sealed class StatusSettingsForm : Form
 
         StartupLog.Write("ui.status-settings.open");
 
-        Text = "Fenxiang " + GetDisplayVersion() + " — 后台服务设置";
-        ClientSize = new Size(560, 426);
+        Text = "Fenxiang " + GetDisplayVersion() + " · 手动确认版";
+        SuspendLayout();
+        AutoScaleDimensions = new SizeF(96F, 96F);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        ClientSize = new Size(560, 410);
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
@@ -75,14 +88,16 @@ internal sealed class StatusSettingsForm : Form
         _hint = new Label
         {
             Left = 16,
-            Top = 302,
+            Top = 332,
             Width = 528,
-            Height = 108,
+            Height = 66,
             ForeColor = MutedColor,
             Text = "就绪。",
         };
         if (_hasStartupHint)
             ShowHint(startupHint!);
+        else
+            ShowHint("发送前选择设备，接收前逐批确认。无人确认时将拒绝来件。");
 
         _pathInput = new TextBox
         {
@@ -99,14 +114,24 @@ internal sealed class StatusSettingsForm : Form
         var saveButton = new Button { Text = "更改保存位置…", Left = 16, Top = 192, Width = 126, Height = 30 };
         var nameButton = new Button { Text = "修改设备名…", Left = 150, Top = 192, Width = 126, Height = 30 };
         var openButton = new Button { Text = "打开接收文件夹", Left = 284, Top = 192, Width = 126, Height = 30 };
-        var sendButton = new Button { Text = "发送文件…", Left = 418, Top = 192, Width = 124, Height = 30 };
+        _sendButton = new Button { Enabled = false, Text = "选文件并发送…", Left = 418, Top = 192, Width = 126, Height = 30 };
         _serviceButton = new Button
         {
             Left = 16,
             Top = 232,
-            Width = 272,
+            Width = 152,
             Height = 34,
-            Text = "安装并启动 Windows 后台服务",
+            Enabled = false,
+            Text = "安装并启动服务",
+        };
+        _servicePower = new Button
+        {
+            Left = 176,
+            Top = 232,
+            Width = 112,
+            Height = 34,
+            Enabled = false,
+            Text = "启动服务",
         };
         _checkUpdateButton = new Button
         {
@@ -134,6 +159,16 @@ internal sealed class StatusSettingsForm : Form
             Checked = _config.SingleBroadcastPreferLan,
         };
 
+        _trayBox = new CheckBox
+        {
+            Left = 16,
+            Top = 300,
+            Width = 528,
+            Height = 22,
+            Text = "启用系统托盘（最小化或关闭窗口时隐藏到托盘）",
+            Checked = _trayPreferences.Load(),
+        };
+
         Controls.AddRange(new Control[]
         {
             CreateCaptionLabel("后台服务", 16, 16),
@@ -153,13 +188,17 @@ internal sealed class StatusSettingsForm : Form
             saveButton,
             nameButton,
             openButton,
-            sendButton,
+            _sendButton,
             _serviceButton,
+            _servicePower,
             _checkUpdateButton,
             clearLogButton,
             _singleBroadcastBox,
+            _trayBox,
             _hint,
         });
+
+        ResumeLayout(performLayout: true);
 
         _statusValue.Text = "查询中…";
         _keyValue.Text = string.IsNullOrWhiteSpace(_config.Auth3KeyPath) ? "未配置" : "已配置";
@@ -173,10 +212,17 @@ internal sealed class StatusSettingsForm : Form
         saveButton.Click += async (_, _) => await ChangeSaveDirectoryAsync();
         nameButton.Click += async (_, _) => await ChangeDeviceNameAsync();
         openButton.Click += (_, _) => OpenReceiveFolder();
-        sendButton.Click += (_, _) => PickAndSendFiles();
+        _sendButton.Click += (_, _) => PickAndSendFiles();
+        _servicePower.Click += async (_, _) => await SetServiceRunningAsync(_serviceState == ServiceState.Stopped);
         _serviceButton.Click += (_, _) => ToggleService();
         clearLogButton.Click += async (_, _) => await ClearLogAsync();
-        _checkUpdateButton.Click += async (_, _) => await CheckForUpdatesAsync(interactive: true);
+        _checkUpdateButton.Click += async (_, _) =>
+        {
+            if (MessageBox.Show(this, "上游发行版可能不包含手动选设备和收件确认。仍要联网检查更新吗？",
+                "检查上游版本", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2) == DialogResult.Yes)
+                await CheckForUpdatesAsync(interactive: true);
+        };
         _singleBroadcastBox.CheckedChanged += async (_, _) =>
         {
             _config.SingleBroadcastPreferLan = _singleBroadcastBox.Checked;
@@ -184,7 +230,10 @@ internal sealed class StatusSettingsForm : Form
             ShowHint("广播策略已保存，正在重载服务…");
             await ReloadAsync("广播策略已更新。");
         };
-        _serviceButton.Text = IsServiceInstalled() ? "卸载 Windows 后台服务" : "安装并启动 Windows 后台服务";
+        _tray = new TrayController(this, SendFromTray, OpenReceiveFolder,
+            start => _ = SetServiceRunningAsync(start), () => _trayBox.Checked = false);
+        _tray.Enabled = _trayBox.Checked;
+        _trayBox.CheckedChanged += (_, _) => ApplyTrayPreference();
 
         DragEnter += OnFileDragEnter;
         DragDrop += OnFileDragDrop;
@@ -192,22 +241,21 @@ internal sealed class StatusSettingsForm : Form
         _pollTimer = new System.Windows.Forms.Timer { Interval = 2000 };
         _pollTimer.Tick += async (_, _) => await RefreshStatusAsync();
         _pollTimer.Start();
+        VisibleChanged += (_, _) =>
+        {
+            if (!Disposing && !IsDisposed) _pollTimer.Interval = Visible ? 2000 : 5000;
+        };
 
         Shown += async (_, _) =>
         {
             await RefreshStatusAsync();
+            if (IsDisposed) return;
             if (shellSendPaths is { Count: > 0 })
             {
                 await EnqueueSendAsync(shellSendPaths);
             }
-            if (_serviceMode && !_hasStartupHint)
-            {
+            if (!IsDisposed && _serviceMode && !_hasStartupHint)
                 CheckServicePathMismatch();
-                if (IsDisposed)
-                    return;
-            }
-
-            _ = CheckForUpdatesAsync(interactive: false);
         };
 
         FormClosed += (_, _) =>
@@ -218,8 +266,35 @@ internal sealed class StatusSettingsForm : Form
             _formCts.Dispose();
         };
 
-        TryRun(() => ContextMenuManager.CreateWindows().Apply(true, ExecutablePath));
         TryRun(() => AutoStartManager.CreateWindows().Apply(false, ExecutablePath));
+    }
+
+    internal void RestoreSettings() => _tray.Restore();
+
+    private void SendFromTray()
+    {
+        RestoreSettings();
+        PickAndSendFiles();
+    }
+
+    private void ApplyTrayPreference()
+    {
+        if (_trayBox.Checked == _tray.Enabled) return;
+        try
+        {
+            _trayPreferences.Save(_trayBox.Checked);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            _trayBox.Checked = _tray.Enabled;
+            ShowHint("无法保存托盘设置：" + ex.Message);
+            return;
+        }
+
+        _tray.Enabled = _trayBox.Checked;
+        ShowHint(_tray.Enabled
+            ? "托盘已开启。左键打开设置，右键可启停后台服务或退出托盘。"
+            : "托盘已关闭。关闭窗口将退出设置，后台服务状态保持不变。");
     }
 
     private static string ExecutablePath => Application.ExecutablePath;
@@ -558,10 +633,44 @@ internal sealed class StatusSettingsForm : Form
 
     private void ToggleService()
     {
-        var installed = _serviceButton.Text.StartsWith("卸载", StringComparison.Ordinal);
+        var state = ReadServiceState();
+        if (state != _serviceState || _changingService || state is null) return;
+        bool installed = state != ServiceState.NotInstalled;
+        if (installed && MessageBox.Show(this,
+                "确定卸载后台服务吗？如需暂时暂停收发，请使用“停止服务”。", "卸载后台服务",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            return;
         RunElevated(installed ? "--uninstall-service" : "--install-service");
         ShowHint(installed ? "已请求卸载后台服务…" : "已请求安装后台服务…");
-        _serviceButton.Text = installed ? "安装并启动 Windows 后台服务" : "卸载 Windows 后台服务";
+    }
+
+    private async Task SetServiceRunningAsync(bool start)
+    {
+        if (_changingService || IsDisposed) return;
+        if (ReadServiceState() != (start ? ServiceState.Stopped : ServiceState.Running))
+        {
+            await RefreshStatusAsync();
+            return;
+        }
+
+        _changingService = true;
+        try
+        {
+            _statusValue.Text = start ? "正在启动…" : "正在停止…";
+            UpdateServiceControls(null, false);
+            string? error = await TrayServiceControl.RequestAsync(start);
+            if (IsDisposed) return;
+            var message = error ?? (start ? "后台服务已启动。" : "后台服务已停止。重启 Windows 后仍按原启动方式运行。");
+            ShowHint(message);
+            if (!Visible && _tray.Enabled)
+                TryRun(() => _tray.Icon.ShowBalloonTip(3000, "Fenxiang", message,
+                    error is null ? ToolTipIcon.Info : ToolTipIcon.Warning));
+        }
+        finally
+        {
+            _changingService = false;
+            if (!IsDisposed) await RefreshStatusAsync();
+        }
     }
 
     private static void RunElevated(string argument)
@@ -582,20 +691,29 @@ internal sealed class StatusSettingsForm : Form
         }
     }
 
-    private bool IsServiceInstalled()
+    private static ServiceState? ReadServiceState()
     {
-        try
+        try { return ServiceInstaller.QueryState(); }
+        catch (Win32Exception) { return null; }
+    }
+
+    private void UpdateServiceControls(ServiceState? state, bool canSend)
+    {
+        _serviceState = state;
+        bool? running = state switch
         {
-            var state = ServiceInstaller.QueryState();
-            return state == ServiceState.Running
-                || state == ServiceState.StartPending
-                || state == ServiceState.Stopped
-                || state == ServiceState.StopPending;
-        }
-        catch
-        {
-            return false;
-        }
+            ServiceState.Running => true,
+            ServiceState.Stopped => false,
+            _ => null,
+        };
+        _serviceButton.Enabled = running.HasValue || state == ServiceState.NotInstalled;
+        if (state.HasValue)
+            _serviceButton.Text = state == ServiceState.NotInstalled ? "安装并启动服务" : "卸载后台服务";
+        _servicePower.Enabled = running.HasValue;
+        if (running.HasValue)
+            _servicePower.Text = running.Value ? "停止服务" : "启动服务";
+        _sendButton.Enabled = running == true && canSend;
+        _tray.Update(_statusValue.Text, running, canSend);
     }
 
     private async Task ClearLogAsync()
@@ -655,13 +773,15 @@ internal sealed class StatusSettingsForm : Form
         {
             var response = await ServiceIpcClient.TrySendAsync(
                 ServiceIpcPath,
-                new ServiceIpcRequest { Command = "enqueue_send", Files = files.ToList() },
+                new ServiceIpcRequest { Command = TransferPrompt.EnqueueCommand, Files = files.ToList() },
                 8000,
                 CancellationToken.None).ConfigureAwait(true);
 
             ShowHint(response is { Ok: true }
-                ? $"已提交 {files.Count} 个文件到发送队列。"
-                : $"发送请求失败：{response?.Error ?? "后台服务未响应"}");
+                ? $"已选 {files.Count} 个文件，请在弹窗中选择接收设备。"
+                : response?.Error == "unknown_command"
+                    ? "后台仍是旧版，请切换到手动确认版服务后再发送。"
+                    : $"发送请求失败：{response?.Error ?? "后台服务未响应"}");
         }
         catch (Exception ex)
         {
@@ -671,19 +791,42 @@ internal sealed class StatusSettingsForm : Form
 
     private async Task RefreshStatusAsync()
     {
+        if (_refreshing || _changingService || IsDisposed) return;
+        _refreshing = true;
         try
         {
-            var response = await ServiceIpcClient.TrySendAsync(
-                ServiceIpcPath,
-                new ServiceIpcRequest { Command = "status" },
-                800,
-                CancellationToken.None).ConfigureAwait(true);
-
-            if (response is { Ok: true, Status: { } status })
+            var state = ReadServiceState();
+            ServiceStatusSnapshot? status = null;
+            if (state is ServiceState.Running or null)
             {
-                _statusValue.Text = status.Running
-                    ? (status.Sending ? "运行中（正在发送）" : "运行中")
-                    : "已停止";
+                var previousState = _serviceState;
+                var response = await ServiceIpcClient.TrySendAsync(
+                    ServiceIpcPath, new ServiceIpcRequest { Command = "status" },
+                    800, _formCts.Token).ConfigureAwait(true);
+                if (IsDisposed || _changingService) return;
+                // A stop request may have completed while the old service was replying.
+                if (previousState != _serviceState) state = ReadServiceState();
+                if (response is { Ok: true } && state is (ServiceState.Running or null))
+                    status = response.Status;
+            }
+
+            if (status is not null)
+            {
+                _legacyService = !status.ManualConfirmation;
+                if (!_manualServiceReady && status.ManualConfirmation)
+                {
+                    _manualServiceReady = true;
+                    TryRun(() => ContextMenuManager.CreateWindows().Apply(true, ExecutablePath));
+                }
+                if (!status.ManualConfirmation)
+                {
+                    _statusValue.Text = "旧版服务运行中，仍可能自动接收";
+                    ShowHint("请将后台服务切换到本程序，手动选设备和收件确认才会生效。");
+                    UpdateServiceControls(state, false);
+                    return;
+                }
+                _statusValue.Text = status.Sending ? "运行中（正在发送）"
+                    : status.Running ? "运行中" : "服务运行中（接收未就绪）";
                 _keyValue.Text = status.HasKey ? "已配置" : "未配置";
                 _saveValue.Text = string.IsNullOrWhiteSpace(status.SaveDirectory) ? "—" : status.SaveDirectory;
                 _deviceNameValue.Text = string.IsNullOrWhiteSpace(status.DeviceName) ? "—" : status.DeviceName;
@@ -693,7 +836,7 @@ internal sealed class StatusSettingsForm : Form
                     var batchText = status.LastReceivedBatch is { } batch
                         ? $"{batch.FileCount} 个文件"
                         : "新文件";
-                    ShowHint($"已自动接收 {batchText}（序号 {status.ReceivedSequence}）");
+                    ShowHint($"已接收 {batchText}（序号 {status.ReceivedSequence}）");
                 }
 
                 if (_lastSendEventSequence is long previousSend && status.SendEventSequence > previousSend)
@@ -703,7 +846,7 @@ internal sealed class StatusSettingsForm : Form
                         ? "发送状态已更新。"
                         : ev.Ok
                             ? $"发送成功（{ev.SentFiles} 个文件）。"
-                            : $"发送失败：{ev.Message}");
+                            : ev.Message);
                 }
 
                 _lastReceivedSequence = status.ReceivedSequence;
@@ -711,18 +854,31 @@ internal sealed class StatusSettingsForm : Form
             }
             else
             {
-                _statusValue.Text = "后台服务未响应";
+                _statusValue.Text = state switch
+                {
+                    ServiceState.NotInstalled => "未安装",
+                    ServiceState.Stopped => "已停止",
+                    ServiceState.StartPending => "正在启动…",
+                    ServiceState.StopPending => "正在停止…",
+                    ServiceState.Running => "服务运行中（等待响应）",
+                    _ => "无法查询后台服务状态",
+                };
                 _keyValue.Text = string.IsNullOrWhiteSpace(_config.Auth3KeyPath) ? "未配置" : "已配置";
                 _saveValue.Text = string.IsNullOrWhiteSpace(_config.SaveDirectory) ? "—" : _config.SaveDirectory;
                 _deviceNameValue.Text = string.IsNullOrWhiteSpace(_config.DeviceName) ? "—" : _config.DeviceName;
             }
+            UpdateServiceControls(state, status?.ManualConfirmation == true);
         }
-        catch
+        catch (Exception)
         {
+            if (IsDisposed || _changingService) return;
             _statusValue.Text = "后台服务未响应";
+            UpdateServiceControls(ReadServiceState(), false);
         }
-
-        _serviceButton.Text = IsServiceInstalled() ? "卸载 Windows 后台服务" : "安装并启动 Windows 后台服务";
+        finally
+        {
+            _refreshing = false;
+        }
     }
 
     private void OnFileDragEnter(object? sender, DragEventArgs e)
@@ -809,15 +965,13 @@ internal sealed class StatusSettingsForm : Form
     private void CheckServicePathMismatch()
     {
         string? servicePath = ServiceInstaller.QueryBinaryPath();
-        if (servicePath is null)
-            return;
-
-        if (string.Equals(Path.GetFullPath(servicePath), Path.GetFullPath(ExecutablePath), StringComparison.OrdinalIgnoreCase))
+        if (!_legacyService && (servicePath is null ||
+            string.Equals(Path.GetFullPath(servicePath), Path.GetFullPath(ExecutablePath), StringComparison.OrdinalIgnoreCase)))
             return;
 
         var result = MessageBox.Show(
             this,
-            "检测到后台服务当前运行路径与本程序不同：\n当前服务：" + servicePath + "\n本程序：" + ExecutablePath + "（" + GetDisplayVersion() + "）\n\n是否将后台服务切换到本程序并重启服务？",
+            "需要切换后台服务才能使用手动选设备和收件确认。\n当前服务：" + (servicePath ?? "旧版本") + "\n本程序：" + ExecutablePath + "（" + GetDisplayVersion() + "）\n\n是否将后台服务切换到本程序并重启服务？",
             "Fenxiang 后台服务路径不一致",
             MessageBoxButtons.YesNo,
             MessageBoxIcon.Question);
@@ -834,7 +988,7 @@ internal sealed class StatusSettingsForm : Form
                 UseShellExecute = true,
                 Verb = "runas",
             });
-            Close();
+            _tray.Exit();
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
         {
@@ -1051,7 +1205,7 @@ internal sealed class StatusSettingsForm : Form
                 UseShellExecute = true,
                 Verb = "runas",
             });
-            Close();
+            _tray.Exit();
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
         {

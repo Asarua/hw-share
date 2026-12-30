@@ -1160,7 +1160,9 @@ public sealed class DtcpCommandReceiver : IDisposable
 
     public void SendConfirm() => _buffer.WriteToken(_stream, DtcpProtocol.ConfirmLine);
 
-    /// <summary>Automatic previewOK + confirm; there is no manual confirmation path.</summary>
+    public void RejectPreview() => _buffer.WriteToken(_stream, "reject");
+
+    /// <summary>Acknowledge a preview already approved by the receiving user.</summary>
     public void AcknowledgePreview()
     {
         SendPreviewOk();

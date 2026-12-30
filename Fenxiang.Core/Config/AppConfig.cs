@@ -44,11 +44,8 @@ public sealed class AppConfig
     /// </summary>
     public string PeerPolicy { get; set; } = OpenPeerPolicy;
 
-    /// <summary>
-    /// Automatically accept every inbound share the original protocol allows
-    /// (D-001). Default <c>true</c>; there is no per-transfer confirm button.
-    /// </summary>
-    public bool AutoAcceptInbound { get; set; } = true;
+    /// <summary>Legacy config field. Incoming batches always require explicit confirmation.</summary>
+    public bool AutoAcceptInbound { get; set; }
 
     /// <summary>
     /// 默认 <c>false</c>：BLE 与 5684 局域网双通道并行，确保跨网段 / AP 隔离 /

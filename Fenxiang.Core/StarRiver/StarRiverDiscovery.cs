@@ -103,21 +103,29 @@ public sealed class StarRiverDiscovery : IDisposable
         TriggerScan();
     }
 
-    public bool Start()
+    public bool Start(bool exclusive = false)
     {
         if (_udp != null) return true;
+        UdpClient? udp = null;
         try
         {
-            var sock = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
-            sock.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+            udp = new UdpClient(AddressFamily.InterNetwork);
+            var sock = udp.Client;
+            if (exclusive)
+                sock.ExclusiveAddressUse = true;
+            else
+                sock.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
             sock.EnableBroadcast = true;
             sock.Bind(new IPEndPoint(IPAddress.Any, Port));
             TryJoinMulticastGroups(sock);
 
             // Suppress Windows UDP WSAECONNRESET (10054) on ICMP Port Unreachable
-            try { sock.IOControl(unchecked((int)0x9800000C), [0], null); } catch { }
+            if (OperatingSystem.IsWindows())
+            {
+                try { sock.IOControl(unchecked((int)0x9800000C), [0], null); } catch { }
+            }
 
-            _udp = new UdpClient { Client = sock };
+            _udp = udp;
             _cts = new CancellationTokenSource();
             _rxTask = Task.Run(() => RecvLoopAsync(_cts.Token));
             _txTask = Task.Run(() => BroadcastLoopAsync(_cts.Token));
@@ -126,6 +134,8 @@ public sealed class StarRiverDiscovery : IDisposable
         }
         catch (Exception ex)
         {
+            udp?.Dispose();
+            _udp = null;
             LogMessage?.Invoke($"[5684发现] 绑定 UDP {Port} 失败: {ex.Message}");
             return false;
         }
@@ -174,12 +184,8 @@ public sealed class StarRiverDiscovery : IDisposable
                     {
                         changed = true;
                     }
-                    existing.Host = peer.Host;
-                    existing.Port = peer.Port;
-                    existing.Name = peer.Name;
-                    existing.Kind = peer.Kind;
-                    existing.Accepts = peer.Accepts;
-                    existing.LastSeenUtc = DateTime.UtcNow;
+                    // Publish a whole snapshot, never mutate a row while the user is choosing it.
+                    _peers[key] = peer;
                 }
                 else
                 {

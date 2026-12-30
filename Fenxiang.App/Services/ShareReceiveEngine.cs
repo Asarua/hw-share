@@ -6,13 +6,14 @@ using System.Text;
 using Fenxiang.Core.Auth;
 using Fenxiang.Core.Config;
 using Fenxiang.Core.Identity;
+using Fenxiang.Core.Ipc;
 using Fenxiang.Core.Protocol;
 using Fenxiang.Radio;
 
 namespace Fenxiang.App.Services;
 
 /// <summary>
-/// One automatically delivered inbound batch. Contains only local final paths,
+/// One approved inbound batch. Contains only local final paths,
 /// byte counts and the DFile transaction id; never captures wire bytes, the
 /// WFD passphrase, context32 or raw MAC values.
 /// </summary>
@@ -23,15 +24,14 @@ public sealed record ReceivedBatchResult(
     int FileCount);
 
 /// <summary>
-/// Background phone -> PC auto-receiver (D-001 / D-017 / D-019).
+/// Background phone -> PC receiver. Each batch needs an explicit desktop decision.
 ///
 /// It emits the passive <c>0e50</c> advertisement, serves the FE35 GATT service
 /// (inbound 4-step <see cref="ReceiveHandshake"/> plus the Mode-2 GC query that
 /// is answered with the local Wi-Fi Direct GO GoInfo), publishes DTCP:Cmd /
 /// DTCP:Data business ports, and accepts the DTCP-600 command/data channels and
-/// the fixed-port DFile UDP batch. Every batch is written directly into
-/// <see cref="AppConfig.SaveDirectory"/>; there is no per-transfer prompt and
-/// no 15-second confirmation window.
+/// the fixed-port DFile UDP batch. Neither the confirmation token nor the
+/// receive directory is released to the data channel before approval.
 /// </summary>
 public sealed class ShareReceiveEngine : IAsyncDisposable, IDisposable
 {
@@ -80,6 +80,8 @@ public sealed class ShareReceiveEngine : IAsyncDisposable, IDisposable
     private int _activeControlConnections;
     private long _lastGoActivityTick;
 
+    public Func<TransferPrompt, CancellationToken, Task<bool>>? ConfirmIncomingAsync { get; init; }
+
     /// <summary>Raised after one complete batch has been persisted.</summary>
     public event Action<ReceivedBatchResult>? OnFilesReceived;
 
@@ -117,7 +119,7 @@ public sealed class ShareReceiveEngine : IAsyncDisposable, IDisposable
 
     /// <summary>
     /// Loads the local identity, the external Auth3 key and the local Bluetooth
-    /// MAC, then starts the passive advertisement and the auto-receive loop.
+    /// MAC, then starts the passive advertisement and the receive loop.
     /// Returns once the receiver is ready; the loop runs in the background.
     /// No Wi-Fi Direct GO is started here: the GO is created on demand when a
     /// peer actually queries for it, and torn down after the transfer/idle.
@@ -176,7 +178,7 @@ public sealed class ShareReceiveEngine : IAsyncDisposable, IDisposable
                         () => AdvertisingKeepaliveLoopAsync(lifetime.Token),
                         CancellationToken.None);
                 }
-                RaiseStatus("正在接收（自动接收全部入站分享）");
+                RaiseStatus("接收就绪（每批文件需确认）");
                 StartupLog.Write("rx_started");
             }
             catch
@@ -823,7 +825,7 @@ public sealed class ShareReceiveEngine : IAsyncDisposable, IDisposable
             }
             catch (Exception ex)
             {
-                StartupLog.Write("rx_err:" + ex.GetType().Name + ":" + ex.Message);
+                StartupLog.Write("rx_err:" + ex.GetType().Name);
                 RaiseStatus("控制连接结束: " + SafeCode(ex));
             }
             finally
@@ -1000,21 +1002,16 @@ public sealed class ShareReceiveEngine : IAsyncDisposable, IDisposable
                     _activeSockets.Remove(socket);
             }
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
         {
             batch.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-            batch.Cancel();
+            ClearBatch(batch);
         }
         catch (Exception ex)
         {
             batch.Cancel();
-            var detail = ex is DtcpException or DfileException
-                ? ":" + ex.Message
-                : string.Empty;
-            StartupLog.Write("rx_err:" + ex.GetType().Name + detail);
+            ClearBatch(batch);
+            StartupLog.Write("rx_err:" + ex.GetType().Name);
             RaiseStatus("接收通道失败: " + SafeCode(ex));
         }
         finally
@@ -1045,15 +1042,30 @@ public sealed class ShareReceiveEngine : IAsyncDisposable, IDisposable
         batch.Session.TrySetResult(session);
         RaiseStatus("DTCP 命令通道已建立，等待文件预览");
 
-        _ = batch.Preview.Task
-            .WaitAsync(PreviewWaitTimeout, ct)
-            .GetAwaiter()
-            .GetResult();
+        var preview = batch.Preview.Task.WaitAsync(PreviewWaitTimeout, ct).GetAwaiter().GetResult();
+        receiver.SendPreviewOk(); // Transport receipt only. The phone still waits for confirm.
+        var first = preview.Entries.Count == 0 ? "" :
+            TransferPrompt.Display(Encoding.UTF8.GetString(preview.Entries[0].Name), 160);
+        var prompt = new TransferPrompt(true,
+            TransferPrompt.Display(Encoding.UTF8.GetString(preview.DeviceName)), "蓝牙 · Wi-Fi Direct",
+            preview.Entries.Count, preview.TotalSize, first, 30, [], "");
+        RaiseStatus("等待确认接收");
+        using var approval = CancellationTokenSource.CreateLinkedTokenSource(ct, batch.Stopped.Token);
+        bool accepted = ConfirmIncomingAsync is not null &&
+            ConfirmIncomingAsync(prompt, approval.Token).GetAwaiter().GetResult();
+        if (!accepted || approval.IsCancellationRequested || !ReferenceEquals(batch, GetActiveBatch()))
+        {
+            try { receiver.RejectPreview(); } catch (DtcpException) { }
+            batch.Cancel();
+            ClearBatch(batch);
+            RaiseStatus("未确认，已拒绝接收");
+            return;
+        }
 
-        // Fully automatic: previewOK + confirm, never a manual prompt (D-001).
-        receiver.AcknowledgePreview();
+        receiver.SendConfirm();
         StartupLog.Write("rx_dtcp_confirm");
         receiver.ReceiveDfileRequest();
+        batch.Approved.TrySetResult(true);
         var udpPort = batch.UdpPort.Task
             .WaitAsync(TimeSpan.FromSeconds(30), ct)
             .GetAwaiter()
@@ -1102,12 +1114,6 @@ public sealed class ShareReceiveEngine : IAsyncDisposable, IDisposable
         if (credentials is null)
             throw new InvalidOperationException(
                 "The Wi-Fi Direct GO is not running.");
-        using var udp = new Socket(
-            AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
-        udp.Bind(new IPEndPoint(IPAddress.Parse(credentials.Ipv4), 0));
-        var udpPort = ((IPEndPoint)udp.LocalEndPoint!).Port;
-        batch.UdpPort.TrySetResult(udpPort);
-
         byte[] session = batch.Session.Task
             .WaitAsync(PreviewWaitTimeout, ct)
             .GetAwaiter()
@@ -1115,8 +1121,16 @@ public sealed class ShareReceiveEngine : IAsyncDisposable, IDisposable
         using var dataReceiver = new DtcpDataReceiver(
             client.Client, readTimeoutMs: DtcpReadTimeoutMs);
         DtcpDataFrameData frame = dataReceiver.ReceivePreview(session);
-        batch.Preview.TrySetResult(frame.Preview);
-        RaiseStatus("已收到文件预览，开始自动接收全部文件");
+        if (!batch.Preview.TrySetResult(frame.Preview))
+            throw new DtcpProtocolException("Duplicate preview for this batch");
+        // Do not start the UDP receiver, create a directory or write any files until consent.
+        batch.Approved.Task.WaitAsync(PreviewWaitTimeout, ct).GetAwaiter().GetResult();
+        batch.Stopped.Token.ThrowIfCancellationRequested();
+        ct.ThrowIfCancellationRequested();
+        using var udp = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+        udp.Bind(new IPEndPoint(IPAddress.Parse(credentials.Ipv4), 0));
+        batch.UdpPort.TrySetResult(((IPEndPoint)udp.LocalEndPoint!).Port);
+        RaiseStatus("已确认，正在接收文件");
 
         var targetDirectory = config.SaveDirectory;
         Directory.CreateDirectory(targetDirectory);
@@ -1139,7 +1153,7 @@ public sealed class ShareReceiveEngine : IAsyncDisposable, IDisposable
         long totalBytes = result.Files.Sum(static file => file.Size);
         var batch = new ReceivedBatchResult(
             result.TransId, paths, totalBytes, paths.Count);
-        RaiseStatus("已自动接收 " + paths.Count + " 个文件");
+        RaiseStatus("已接收 " + paths.Count + " 个文件");
 
         Action<ReceivedBatchResult>? handler = OnFilesReceived;
         if (handler is null)
@@ -1434,7 +1448,7 @@ public sealed class ShareReceiveEngine : IAsyncDisposable, IDisposable
             {
                 StartupLog.Write("rx_go_stopped:" + reason);
                 if (_running && !_disposed)
-                    RaiseStatus("正在接收（自动接收全部入站分享）");
+                    RaiseStatus("接收就绪（每批文件需确认）");
             }
         }
         finally
@@ -1578,6 +1592,10 @@ public sealed class ShareReceiveEngine : IAsyncDisposable, IDisposable
         public TaskCompletionSource<DtcpPreview> Preview { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        public CancellationTokenSource Stopped { get; } = new();
+        public TaskCompletionSource<bool> Approved { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public TaskCompletionSource<DfileReceiveResult> Dfile { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -1586,6 +1604,8 @@ public sealed class ShareReceiveEngine : IAsyncDisposable, IDisposable
 
         public void Cancel()
         {
+            Stopped.Cancel();
+            Approved.TrySetCanceled();
             Session.TrySetCanceled();
             Preview.TrySetCanceled();
             Dfile.TrySetCanceled();

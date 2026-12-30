@@ -24,7 +24,7 @@ internal sealed class StarRiverDiagnosticsTests
             TaskCreationOptions.RunContinuationsAsynchronously);
         engine.ReceiveFailed += (stage, errorType) => tcs.TrySetResult((stage, errorType));
 
-        int port = engine.StartServer(0);
+        int port = engine.StartServer(0, IPAddress.Loopback);
         Check.True(port > 0, "loopback StarRiver listener must bind an ephemeral port");
 
         using var client = new TcpClient();
@@ -62,7 +62,7 @@ internal sealed class StarRiverDiagnosticsTests
         int failedCount = 0;
         engine.ReceiveFailed += (_, _) => Interlocked.Increment(ref failedCount);
 
-        int port = engine.StartServer(0);
+        int port = engine.StartServer(0, IPAddress.Loopback);
         Check.True(port > 0, "loopback StarRiver listener must bind an ephemeral port");
 
         using (var client = new TcpClient())

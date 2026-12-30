@@ -1,108 +1,85 @@
-# Fenxiang
+# <img src="tauri-app/brand.svg" width="36" alt=""> Fenxiang · 文件互传
 
-> A lightweight, zero-dependency, pure C# / .NET 8 Windows background service for local near-field wireless file transfer.
+在同一局域网内发现附近设备，选好接收方再发送。每一批来件都需要你确认，30 秒内未确认会自动拒收。
 
-**Fenxiang** 是一个面向 Windows 10/11（x64）的纯 C# / .NET 8 开源近场文件互传工具，支持**同局域网高速直传（5684 StarRiver 通道）**与**跨网 / 无局域网 BLE + Wi-Fi Direct 自动回退**的双向文件互传。
+本项目是 [ahuaiab/fenxiang](https://github.com/ahuaiab/fenxiang) 的独立衍生版本。仓库保留 Windows 服务版，并新增基于 Tauri 2、Rust 和 React 的跨平台客户端。项目与设备厂商无隶属或背书关系。
 
----
+**[快速上手](#快速上手) · [平台支持](#平台支持) · [构建指南](tauri-app/README.md) · [参考项目](#参考项目) · [许可范围](#许可范围)**
 
-## 免责与非官方声明 / Disclaimer
+> [!IMPORTANT]
+> 主体代码按 MIT 许可开源。两个桌面版本都包含 StarRiver 模块，**完整版本仅限非商业用途**。使用或分发前请阅读 [LICENSE](LICENSE) 和 [第三方声明](THIRD_PARTY_NOTICES.md)。
 
-- 本项目为**独立开源的协议互操作实现**，与任何硬件厂商、手机厂商或操作系统厂商均无隶属、赞助、授权或背书关系。
-- 本仓库**不包含、不分发**任何第三方专有二进制文件、私钥、证书、设备凭据或密钥派生常量。
-- 使用者需自行承担合规使用责任，并自行准备所需的外部密钥配置文件。
-- **⚠️ 非商用声明**：本项目包含的局域网高速传输模块（`Fenxiang.Core/StarRiver/`）参考自 `SoulLinkIly/HiShare`（`PolyForm Noncommercial License 1.0.0`），因此**本项目整体仅限个人学习与开源非商业用途使用与分发**；如需商业用途，须先移除或替换该模块，或向原作者取得商业授权（详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
+<p align="center">
+  <img src="docs/images/desktop.png" width="74%" alt="桌面端在左右两栏中选择接收设备和待发文件">
+  <img src="docs/images/mobile.png" width="23%" alt="移动端将接收方和文件列表纵向排列，底部提供页面导航">
+</p>
 
----
+<p align="center"><sub>桌面与移动布局预览。图中设备和文件为模拟数据，移动端尚未接入实际收发。</sub></p>
 
-## 核心特性
+## 快速上手
 
-- **双通道自适应传输（局域网高速优先 + BLE/Wi-Fi Direct 自动回退）**：
-  - **同局域网高速通道（UDP/TCP 5684 + DFile）**：同网段自动发现与高速双向传输，支持多文件及 GB 级大文件，不再受 Wi-Fi Direct 约 120 秒会话限制；内置 VPN / TUN / 虚拟机虚拟网卡（如 Clash/Mihomo、Tailscale、WireGuard、Hyper-V、WSL、VMware 等）隔离过滤，避免广播与 IP 污染。
-  - **同局域网单广播策略（默认开启，可切换）**：同局域网物理网卡在线时默认暂停重复蓝牙接收广播，手机端只显示单个设备入口并优先走 5684 高速通道；断开局域网或取消勾选后自动恢复蓝牙接收。
-  - **跨网 / 无局域网自动回退**：发送时若局域网未发现在线设备，自动回退至 BLE 握手 + Wi-Fi Direct Legacy SoftAP 通道；无局域网时接收端同样自动通过 BLE + SoftAP 接收。
-- **Windows Service 后台常驻与按需设置窗口**：
-  - 安装为 `FenxiangService`（`LocalSystem`、`Automatic` 开机自启），后台持续监听并默认自动接收全部入站文件批次。
-  - 双击 `fenxiang.exe` 按需打开「Fenxiang 后台服务设置」窗口（支持导入/提取密钥、更改保存位置、修改设备名称、打开接收文件夹、手动选择文件发送、安装/启停后台服务、切换同局域网单广播策略、**一键清理服务日志**），关闭窗口即退出 UI 进程，后台服务保持运行。
-- **资源管理器右键免 UAC 发送**：
-  - 自动静默注册文件右键菜单 **`发送`**，多选文件在 400 ms 去抖窗口内自动合并为单批次，通过仅绑定 `127.0.0.1` 的回环 IPC 与随机令牌投递给后台服务。
-- **Windows 10/11 原生系统通知**：
-  - 接收或发送完成后，通过零外部依赖的 WinRT `ToastNotificationManager` 在当前交互桌面会话推送 Windows 原生通知中心 Toast（支持点击直接打开目标文件夹），并在异常环境保留兼容回退。
-- **多品牌蓝牙网卡与多版本系统兼容**：
-  - 支持 Intel 原生扩展 HCI（`intel_hci`）、标准 AOSP/Google BLE 多广播 HCI 扩展（`0xFD53`/`0xFD54`，`multi_adv_hci`，已在 Intel 与 MediaTek MT7922 实机验收，并兼容支持该扩展的 Realtek / Qualcomm / Broadcom 蓝牙 5.x 网卡），以及标准 WinRT BLE 回退（`winrt_ble`）。
-  - 协议协商已适配 HarmonyOS 4.2 与 HarmonyOS NEXT（5.x/6.x）多版本设备互传。
-- **零外部依赖**：
-  - 整个解决方案（`Fenxiang.Core`、`Fenxiang.Radio`、`Fenxiang.App`、`Fenxiang.Tests`）使用纯 .NET 8 与 Windows 系统 API，`<PackageReference>` 数量为 `0`。
+使用 **Tauri 桌面版 0.4.0** 时，两端需要在同一局域网内，并使用兼容的分享协议。局域网传输无需导入外部密钥。
 
----
+1. **打开客户端。** Windows 便携包请完整解压，运行 `fenxiang-tauri.exe`，保留同目录的 `fenxiang-bridge.exe`。也可以[从源码构建](#从源码构建)。
+2. **开启共享。** 默认关闭。可以先在「偏好设置」修改设备名称和接收文件夹，再打开右上角的「局域网共享」。
+3. **发送文件。** 从「附近设备」点选一台设备，拖入或选择文件，核对接收方后点击「发送文件」。刷新后需重新选择。设备离线或地址变化时不会改发给其他设备。
+4. **接收文件。** 核对发送方、文件数量和大小后选择「接收」或「拒绝」。局域网邀请可能不含文件名。收到的文件默认保存在下载目录下的 `Fenxiang` 文件夹。
 
-## 外部密钥配置文件格式
+**找不到设备？** 先确认双方已开启共享、路由器没有启用客户端隔离，并检查可信网络上的 UDP 和 TCP `5684` 通信。若端口已被 Windows 服务版占用，请先在服务版中选择「停止服务」。仅关闭托盘不会释放服务占用的端口。
 
-同局域网 5684 高速通道可独立工作；如需启用**跨网 / 无局域网的 BLE + Wi-Fi Direct 通道**，首次使用前可通过以下**任一方式**在本地导入外部密钥配置文件（仅在本地使用，绝不上传）。
+## 平台支持
 
-1. **直接拖入官方安装包或解压目录（推荐）**：打开「Fenxiang 后台服务设置」窗口，直接将用户自行下载的官方安装包（`.exe` / `.zip` / `.7z`）或解压后的文件夹**拖入窗口**（或点击 **「从目录提取…」** / 命令行 `fenxiang.exe --import-dir <目录路径>`）。若本机未安装 7-Zip，程序会提示是否通过 Windows 自带 `winget` 自动安装 7-Zip 后继续提取；提取完成后自动生成 `%PROGRAMDATA%\Fenxiang\auth\share.key` 并立即清理临时目录。
-2. **直接导入已准备好的 `.key` 文件**：在设置窗口导入包含 `[Nearby]` 下 4 个十六进制字段的 INI 文件：
+| 平台 | 当前进度 |
+| --- | --- |
+| Windows x64 | 已构建 Tauri 安装包与便携包，验证了窗口、托盘和协议回环收发 |
+| macOS Intel / Apple Silicon | 已配置 APP 与 DMG 构建，待实机验证 |
+| Linux x64 | 已配置 DEB 与 AppImage 构建，待实机验证 |
+| Android | 移动界面已适配，ARM64 Rust 库编译检查通过，原生传输待接入 |
+| iOS | 已提供移动界面和平台接口，原生传输待接入，构建待验证 |
 
-```ini
-[Nearby]
-Auth3=<outer-hex-encoded-ascii-hex-of-16-byte-seed>
-Seed1=<32-hex-chars-16-bytes>
-Seed2=<32-hex-chars-16-bytes>
-BaseKey=<32-hex-chars-16-bytes>
+### 选择哪个桌面版本
+
+| 对比项 | [Tauri 桌面版](tauri-app/README.md) | [Windows 服务版](docs/windows.md) |
+| --- | --- | --- |
+| 程序入口 | `fenxiang-tauri` | `fenxiang.exe` |
+| 传输方式 | 局域网 StarRiver / DFile | 局域网，另支持配置密钥后使用 BLE + Wi-Fi Direct |
+| 后台行为 | 手动开启共享，退出应用后停止 | `FenxiangService` 独立运行，退出设置窗口后服务可继续收发 |
+| 适用场景 | 按需分享、拖放文件、查看本次传输记录 | 资源管理器右键发送、后台常驻、无局域网传输 |
+
+两个版本分别保存设置和设备身份。启用系统托盘时，关闭窗口会隐藏界面。要暂停收发，请关闭共享或停止对应服务。
+
+## 隐私与反馈
+
+开启发现后，附近设备可能看到本机名称、地址和协议标识。设备名称可以重复，请通过其他方式核对对方身份，只在可信网络开启共享。Tauri 版的传输记录仅保存在本次会话中，最多 100 条。
+
+反馈问题时请注明客户端版本、操作系统和复现步骤。不要提交未脱敏的日志、真实文件名、设备地址、`share.key`、`ipc.json` 或私钥。安全问题请参阅 [安全与隐私说明](SECURITY.md)。
+
+## 从源码构建
+
+安装当前稳定版 Rust、Node.js 22.12 或更高版本、.NET 8 SDK 及 [Tauri 平台依赖](https://v2.tauri.app/start/prerequisites/)。从仓库根目录执行以下命令。
+
+```sh
+cd tauri-app
+npm ci
+npm run desktop
 ```
 
-导入成功后配置会永久保存到 `%PROGRAMDATA%\Fenxiang\auth\share.key`。
+退出开发程序后，运行 `npm run package` 生成本机安装包。构建脚本会准备配套的协议组件。测试命令、目录结构和平台接口见 [Tauri 开发指南](tauri-app/README.md)，Windows 服务版的构建与配置见 [服务版指南](docs/windows.md)。
 
----
+## 参考项目
 
-## 从源码构建与测试
+| 项目 | 与本仓库的关系 |
+| --- | --- |
+| [ahuaiab/fenxiang](https://github.com/ahuaiab/fenxiang/tree/fd4b706606dd5e3889398a71b9822197b93ca612) | 直接上游，基于 v0.3.7 的 `fd4b706` 继续开发。沿用其 C# 协议核心、Windows 服务、无线电适配和测试 |
+| [SoulLinkIly/HiShare](https://github.com/SoulLinkIly/HiShare) | StarRiver 局域网互操作协议参考。作者 LCH，采用 PolyForm Noncommercial 1.0.0 |
+| [NaiDao233/Flow-PCManager-1.1](https://github.com/NaiDao233/Flow-PCManager-1.1/tree/main/src/starriver-share) | 上游列出的 C# / .NET 8 协议移植参考，具体为 `src/starriver-share` 模块 |
 
-环境要求：Windows 10/11 x64，[.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)。
+本分支增加了手动选择设备、逐批确认收件、可选托盘和跨平台界面。感谢上述项目的作者与贡献者。协议规范、版权原文和依赖许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-```powershell
-# 1. Release 构建
-dotnet build Fenxiang.sln -c Release
+## 许可范围
 
-# 2. 运行全部单元测试与开源合规静态扫描
-dotnet run --project Fenxiang.Tests -c Release --no-build
+- **MIT 部分**　除下述模块和另有声明的第三方内容外，项目代码采用 [MIT License](LICENSE)。复制或分发全部或实质性部分时，应保留版权与许可声明。
+- **StarRiver 模块**　[`Fenxiang.Core/StarRiver/`](Fenxiang.Core/StarRiver/) 沿用上游的 [PolyForm Noncommercial 1.0.0](LICENSES/HiShare-LICENSE.md) 非商业使用限制。
+- **完整版本**　当前两个桌面版本都包含该模块。按上游声明，完整版本仅限个人学习和开源非商业用途使用与分发。商业使用前需移除或独立替换受限模块，或取得相关权利人的商业授权。仅在界面中关闭共享不会移除该模块。
 
-# 3. 发布轻量单文件版（需系统已安装 .NET 8 Desktop Runtime）
-dotnet publish Fenxiang.App\Fenxiang.App.csproj -c Release -r win-x64 --self-contained false `
-  -p:PublishSingleFile=true -o dist\win-x64-fdd
-
-# 4. 发布自包含单文件版（开箱即用，无需预装 .NET 运行时）
-dotnet publish Fenxiang.App\Fenxiang.App.csproj -c Release -r win-x64 --self-contained true `
-  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o dist\win-x64
-```
-
----
-
-## 已知边界
-
-1. **跨网 / 无局域网回退通道的速率与时长限制**：同局域网下优先走 5684 高速通道，可稳定传输 GB 级大文件；当设备不在同一局域网而回退至 Windows 10/11 标准 WinRT Wi-Fi Direct Legacy SoftAP 时，受系统 SoftAP 速率（约 3–6 MB/s）与对端无账号会话时长限制（约 120 秒）影响，更适合日常文档、照片、视频与中小批次文件（约 350–600 MB 以内），数 GB 级大文件建议在同一局域网下传输。
-2. **局域网高速通道前提**：需电脑与手机处于同一物理局域网且路由器未开启 AP 隔离，系统防火墙允许 UDP/TCP `5684` 通信。
-3. **Windows Defender SmartScreen 提示**：本地自行编译的未签名 `.exe` 在首次运行时可能触发 SmartScreen 提示，属 Windows 对未签名可执行文件的常规保护行为。
-
----
-
-## 问题反馈与日志提交
-
-- **4 步日志收集与提交指引**：
-  1. 打开「Fenxiang 后台服务设置」窗口，点击 **「清理日志」** 清空历史记录。
-  2. 复现一次需要反馈的问题（发送、接收或通知异常等）。
-  3. 获取以下两个已脱敏的纯文本日志（可通过 `Win + R` 打开对应目录）：
-     - 后台服务与传输主日志（最关键）：`%PROGRAMDATA%\Fenxiang\service.log`（`Win + R` 输入 `%PROGRAMDATA%\Fenxiang`）
-     - 界面 / 右键发送 / 桌面通知日志：`%LOCALAPPDATA%\Fenxiang\startup.log`（`Win + R` 输入 `%LOCALAPPDATA%\Fenxiang`）
-  4. 前往 GitHub 仓库的 **Issues → New issue → Bug 反馈** 模板上传这两个日志文件，并注明：Fenxiang 版本（窗口标题或 `fenxiang.exe --version`）、Windows 版本、蓝牙网卡型号、手机型号与系统版本，以及传输场景（同局域网 5684 / 跨网 BLE+Wi-Fi Direct）。
-- **隐私与安全提示**：
-  - 上述两个日志仅记录 UTC 时间戳、事件标签与脱敏统计，不包含密钥、热点口令、蓝牙 MAC 原文、文件名或用户路径，可安全公开提交。
-  - **切勿上传** `share.key`、`config.json`、`ipc.json` 或任何私钥/密钥文件。
-  - 若发现安全漏洞，请按 [SECURITY.md](SECURITY.md) 通过 GitHub Security Advisories 私密反馈，勿公开提交。
-
----
-
-## 许可证与代码签名
-
-- 除 `Fenxiang.Core/StarRiver/` 外，本项目自研代码采用 [MIT License](LICENSE) 开源。
-- `Fenxiang.Core/StarRiver/` 参考自 [SoulLinkIly/HiShare](https://github.com/SoulLinkIly/HiShare)（`Copyright (c) 2026 LCH`），受 [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/) 约束，**仅限个人与开源非商用**；包含该模块的整体仓库与发布产物须遵守非商用限制，详情见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
-- 代码签名策略与隐私声明见 [SECURITY.md](SECURITY.md)（支持通过 SignPath Foundation 为 GitHub Actions 公开构建产物提供免费开源代码签名）。
+分发时请随附 [LICENSE](LICENSE)、[第三方声明](THIRD_PARTY_NOTICES.md) 和 [LICENSES](LICENSES/) 中的相关原文。

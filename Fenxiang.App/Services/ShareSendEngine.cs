@@ -52,7 +52,6 @@ public sealed record SendResult(
 public sealed class ShareSendEngine
 {
     private static readonly TimeSpan WakeDelay = TimeSpan.FromMilliseconds(400);
-    private static readonly TimeSpan DefaultScanTimeout = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan GoStartTimeout = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan GattConnectTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan BleExchangeTimeout = TimeSpan.FromSeconds(30);
@@ -75,8 +74,7 @@ public sealed class ShareSendEngine
 
     /// <summary>
     /// Starts the active-wake advertisement, waits 0.4 s and returns every
-    /// deduplicated device seen in the scan window. Scanning stops 600 ms after
-    /// the first named FE35 device so a nearby second phone is still captured.
+    /// deduplicated device seen in the full scan window, including slower peers.
     /// </summary>
     public async Task<IReadOnlyList<DiscoveredShareDevice>> DiscoverAsync(
         AppConfig config, TimeSpan scanTimeout, CancellationToken ct)
@@ -94,7 +92,7 @@ public sealed class ShareSendEngine
         {
             await Task.Delay(WakeDelay, ct).ConfigureAwait(false);
             return await new BleShareScanner()
-                .ScanAsync(scanTimeout, stopEarlyOnFe35: true, ct)
+                .ScanAsync(scanTimeout, stopEarlyOnFe35: false, ct)
                 .ConfigureAwait(false);
         }
         finally
@@ -104,19 +102,18 @@ public sealed class ShareSendEngine
     }
 
     /// <summary>
-    /// Sends one file batch to the selected phone. When
-    /// <paramref name="explicitTarget"/> is null the nearby FE35 targets are
-    /// scanned and exactly one match is required.
+    /// Only the explicitly selected scanner result may receive this batch.
     /// </summary>
     public async Task<SendResult> SendFilesAsync(
         AppConfig config,
         IReadOnlyList<string> filePaths,
-        DiscoveredShareDevice? explicitTarget,
+        DiscoveredShareDevice explicitTarget,
         Action<string>? onStatus,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(filePaths);
+        ArgumentNullException.ThrowIfNull(explicitTarget);
 
         List<PreviewFile> previewFiles;
         List<string> resolvedPaths;
@@ -129,12 +126,12 @@ public sealed class ShareSendEngine
                                        or UnauthorizedAccessException or NotSupportedException)
         {
             return new SendResult(
-                false, explicitTarget?.SummaryHex ?? string.Empty, 0, 0,
+                false, explicitTarget.SummaryHex, 0, 0,
                 false, "validate", "file_invalid");
         }
 
         var fileCount = previewFiles.Count;
-        var targetSummary = explicitTarget?.SummaryHex ?? string.Empty;
+        var targetSummary = explicitTarget.SummaryHex;
         var stage = "prepare";
         var percent100 = false;
 
@@ -158,41 +155,9 @@ public sealed class ShareSendEngine
             StartupLog.Write("tx_adv_backend:" + advertiser.BackendName);
             onStatus?.Invoke("已启动 0e90 主动唤醒广播");
 
-            DiscoveredShareDevice target;
-            if (explicitTarget is null)
-            {
-                stage = "scan";
-                await Task.Delay(WakeDelay, ct).ConfigureAwait(false);
-                IReadOnlyList<DiscoveredShareDevice> devices = await new BleShareScanner()
-                    .ScanAsync(DefaultScanTimeout, stopEarlyOnFe35: true, ct)
-                    .ConfigureAwait(false);
-                List<DiscoveredShareDevice> matches = devices
-                    .Where(static device => device.HasFe35)
-                    .ToList();
-                StartupLog.Write($"tx_scan:fe35={matches.Count},all={devices.Count}");
-                if (matches.Count == 0 && devices.Count == 1)
-                {
-                    // Older HarmonyOS 4.x peers may reply with 0x027D discovery
-                    // records without a 0xFE35 service-data section.
-                    matches = devices.ToList();
-                }
-
-                if (matches.Count != 1)
-                {
-                    return new SendResult(
-                        false, string.Empty, fileCount, totalBytes, false, "scan",
-                        matches.Count == 0 ? "target_not_found" : "target_ambiguous");
-                }
-
-                target = matches[0];
-                targetSummary = target.SummaryHex;
-                onStatus?.Invoke("已选定唯一 FE35 目标 " + targetSummary);
-            }
-            else
-            {
-                target = explicitTarget;
-                targetSummary = target.SummaryHex;
-            }
+            // Keep the exact radio endpoint chosen in the picker. Never scan for a substitute.
+            var target = explicitTarget;
+            await Task.Delay(WakeDelay, ct).ConfigureAwait(false);
 
             stage = "wifi_direct";
             onStatus?.Invoke("并行启动 Wi-Fi Direct GO 与 BLE 连接");
@@ -327,7 +292,7 @@ public sealed class ShareSendEngine
             byte[] preview = DtcpPreviewCodec.BuildPreview(
                 Utf8.GetBytes(AppConfig.SanitizeDeviceName(config.DeviceName)),
                 previewFiles,
-                extra: null);
+                extra: previewFiles.Count == 1 ? null : Array.Empty<byte>());
 
             using var dataSender = new DtcpDataSender(dataSocket, session);
             dataSender.SendPreview(preview);
@@ -377,7 +342,7 @@ public sealed class ShareSendEngine
         {
             var code = Classify(ex);
             if (ex is DfileException or DtcpException)
-                StartupLog.Write("tx_err:" + stage + ":" + ex.GetType().Name + ":" + ex.Message);
+                StartupLog.Write("tx_err:" + stage + ":" + ex.GetType().Name);
             onStatus?.Invoke("发送失败: " + code);
             return new SendResult(
                 false, targetSummary, fileCount, totalBytes, percent100, stage, code);

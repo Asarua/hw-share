@@ -1,0 +1,20 @@
+{
+  "bundle": {
+    "externalBin": [
+      "binaries/fenxiang-bridge"
+    ],
+    "targets": [
+      "nsis"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "SimpChinese",
+          "English"
+        ],
+        "displayLanguageSelector": true
+      }
+    }
+  }
+}

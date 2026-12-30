@@ -216,6 +216,39 @@ internal sealed class SharedDataPathsTests
     }
 
     [Test]
+    public static void ServiceInstaller_ManualStart_WaitsForStopAndDoesNotRestartRunningService()
+    {
+        var states = new Queue<ServiceState>(new[]
+        {
+            ServiceState.StopPending, ServiceState.Stopped, ServiceState.StartPending, ServiceState.Running
+        });
+        int requests = 0;
+        ServiceInstaller.StartAndWait(states.Dequeue, () => requests++, TimeSpan.FromSeconds(4));
+        Check.Equal(1, requests, "request a single start after stopping");
+        Check.Equal(0, states.Count, "wait for the running state");
+        ServiceInstaller.StartAndWait(() => ServiceState.Running, () => requests++, TimeSpan.FromSeconds(1));
+        Check.Equal(1, requests, "no restart of a running service");
+    }
+
+    [Test]
+    public static void ServiceInstaller_ManualStart_ReportsUnavailableOrFailedService()
+    {
+        var timeout = TimeSpan.FromSeconds(2);
+        int requests = 0;
+        Check.Throws<System.ComponentModel.Win32Exception>(
+            () => ServiceInstaller.StartAndWait(() => ServiceState.NotInstalled, () => requests++, timeout),
+            "missing service cannot be auto-installed");
+        Check.Throws<TimeoutException>(
+            () => ServiceInstaller.StartAndWait(() => ServiceState.StartPending, () => requests++, TimeSpan.FromMilliseconds(1)),
+            "pending service cannot hang forever");
+        Check.Equal(0, requests, "do not start an unavailable or pending service");
+        Check.Throws<InvalidOperationException>(
+            () => ServiceInstaller.StartAndWait(() => ServiceState.Stopped, () => requests++, timeout),
+            "a failed start must be surfaced");
+        Check.Equal(1, requests, "do not retry a failed start");
+    }
+
+    [Test]
     public static void ServiceInstaller_InstallAndStart_RejectsMissingExecutable()
     {
         using var temp = new TempDir();

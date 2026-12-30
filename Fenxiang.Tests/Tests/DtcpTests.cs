@@ -223,7 +223,7 @@ internal sealed class DtcpTests
                 commandReceiver.RespondVersion(DtcpProtocol.DtcpVersion900Line);
                 commandReceiver.SendSession(expectedSession);
                 received = dataReceiver.ReceivePreview(expectedSession);
-                // Default fully-automatic acknowledgment; never a manual prompt.
+                // Simulate approval for this batch.
                 commandReceiver.AcknowledgePreview();
                 commandReceiver.ReceiveDfileRequest();
                 commandReceiver.SendDfileStartOk();

@@ -46,7 +46,8 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        StartupLog.Write("main_start");
+        if (HasSwitch(args, "--transfer-prompt"))
+            return args.Length == 2 ? DesktopTransferPrompt.RunClient(args[1]) : 2;
 
         // The service body must run before any elevation check and without
         // constructing any WinForms object.
@@ -57,6 +58,11 @@ internal static class Program
             Console.WriteLine("v" + (string.IsNullOrWhiteSpace(info) ? "0.0.0" : info.TrimStart('v', 'V')));
             return 0;
         }
+
+        StartupLog.Write("main_start");
+
+        if (args.Length == 1 && args[0] is TrayServiceControl.StartCommand or TrayServiceControl.StopCommand)
+            return TrayServiceControl.Run(args[0]);
 
         if (HasSwitch(args, "--service"))
             return RunService();
@@ -76,7 +82,7 @@ internal static class Program
         if (HasSwitch(args, "--updated"))
         {
             var updatedHint = "已成功更新至 " + GetDisplayVersion() + "。";
-            return RunTray(shellSendPaths: null, serviceMode: IsBackgroundServiceAvailable(), startupHint: updatedHint);
+            return RunTray(shellSendPaths: null, serviceMode: IsBackgroundServiceAvailable(includeStopped: true), startupHint: updatedHint);
         }
 
         if (HasSwitch(args, "--notify"))
@@ -103,10 +109,10 @@ internal static class Program
         if (HasSwitch(args, "--auto-setup"))
             return RunAutoSetup(args);
 
-        // Pure asInvoker tray when the background service (or its descriptor)
-        // is already available: this path never calls RelaunchElevated and
-        // therefore never shows UAC.
-        if (args.Length == 0 && IsBackgroundServiceAvailable())
+        // Opening settings must not restart a deliberately stopped service.
+        if (args.Length == 0 && TryShowSettings())
+            return 0;
+        if (args.Length == 0 && IsBackgroundServiceAvailable(includeStopped: true))
         {
             StartupLog.Write("tray_service_mode");
             return RunTray(shellSendPaths: null, serviceMode: true);
@@ -1193,17 +1199,20 @@ internal static class Program
         return RunTray(shellSendPaths: null, serviceMode: serviceReady);
     }
 
-    private static bool IsBackgroundServiceAvailable()
+    private static bool IsBackgroundServiceAvailable(bool includeStopped = false)
     {
         try
         {
             ServiceState state = ServiceInstaller.QueryState();
-            if (state is ServiceState.Running or ServiceState.StartPending)
+            if (state is ServiceState.Running or ServiceState.StartPending ||
+                (includeStopped && state is (ServiceState.Stopped or ServiceState.StopPending)))
                 return true;
         }
         catch
         {
-            // A restricted SCM query falls through to the descriptor probe.
+            // Opening settings on an unknown installation must not run automatic setup.
+            if (includeStopped) return true;
+            // Send/readiness checks still fall through to the descriptor probe.
         }
 
         try
@@ -1245,8 +1254,7 @@ internal static class Program
 
     /// <summary>
     /// Explorer context-menu entry: first try the running service over loopback
-    /// IPC (zero UAC), then the standalone tray pipe, and only then fall back to
-    /// an elevated tray launch.
+    /// IPC. Do not retry through an older tray that might auto-send.
     /// </summary>
     private static int RunShellSend(string[] args)
     {
@@ -1262,7 +1270,7 @@ internal static class Program
                 SharedDataPaths.IpcPath(SharedDataPaths.DefaultProgramDataDir()),
                 new ServiceIpcRequest
                 {
-                    Command = "enqueue_send",
+                    Command = TransferPrompt.EnqueueCommand,
                     Files = paths,
                 },
                 800,
@@ -1275,14 +1283,33 @@ internal static class Program
             return 0;
         }
 
-        if (ShellSendPipe.TryDeliver(paths, 800))
-            return 0;
+        MessageBox.Show("未能提交到手动选择版服务。请打开新版 Fenxiang，确认手动选择版后台服务已安装并启动后重试。",
+            "Fenxiang — 发送未提交", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        return 1;
+    }
 
-        StartupLog.Write("shell_send_pipe_fallback");
-        if (!IsAdministrator())
-            return RelaunchElevated(args);
+    private const string ShowEvent = @"Local\Fenxiang_ShowSettings";
 
-        return RunTray(paths);
+    private static bool TryShowSettings()
+    {
+        try
+        {
+            if (!EventWaitHandle.TryOpenExisting(ShowEvent, out var signal)) return false;
+            using (signal) return signal.Set();
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            return false;
+        }
+    }
+
+    private static EventWaitHandle? CreateShowEvent()
+    {
+        try { return new EventWaitHandle(false, EventResetMode.AutoReset, ShowEvent); }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or WaitHandleCannotBeOpenedException)
+        {
+            return null;
+        }
     }
 
     private static int RunTray(
@@ -1317,8 +1344,9 @@ internal static class Program
                 return 0;
             }
 
+            if (TryShowSettings()) return 0;
             MessageBox.Show(
-                "Fenxiang 已在运行。",
+                "Fenxiang 已在运行，请从系统托盘打开设置。",
                 "Fenxiang",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
@@ -1332,9 +1360,25 @@ internal static class Program
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         using var mainForm = new StatusSettingsForm(shellSendPaths, serviceMode, startupHint);
-        Application.Run(mainForm);
-        GC.KeepAlive(mutex);
-        mutex?.Dispose();
+        using var showSettings = CreateShowEvent();
+        RegisteredWaitHandle? registration = null;
+        if (showSettings is not null)
+        {
+            registration = ThreadPool.RegisterWaitForSingleObject(showSettings, (_, _) =>
+            {
+                try { mainForm.BeginInvoke(mainForm.RestoreSettings); }
+                catch (InvalidOperationException) { /* The form is closing or has no handle yet. */ }
+            }, null, Timeout.Infinite, executeOnlyOnce: false);
+        }
+        try
+        {
+            Application.Run(mainForm);
+        }
+        finally
+        {
+            registration?.Unregister(null);
+            mutex?.Dispose();
+        }
         return 0;
     }
 
@@ -1421,6 +1465,26 @@ internal static class Program
             }
         }
 
+        if (command == "--send" && files.Count > 0 && string.IsNullOrWhiteSpace(auth3Path)
+            && IsBackgroundServiceAvailable())
+        {
+            // The service owns both radios, and the same desktop picker as Explorer.
+            var response = await ServiceIpcClient.TrySendAsync(
+                SharedDataPaths.IpcPath(SharedDataPaths.DefaultProgramDataDir()),
+                new ServiceIpcRequest
+                {
+                    Command = TransferPrompt.SendCommand,
+                    Files = files.Select(Path.GetFullPath).ToList(),
+                    AcceptTimeoutSeconds = acceptTimeoutSeconds > 0 ? acceptTimeoutSeconds : null
+                }, int.MaxValue, CancellationToken.None).ConfigureAwait(false);
+            if (response?.SendResult is not { } summary)
+            {
+                Console.Error.WriteLine("The manual-selection service is unavailable or out of date.");
+                return 1;
+            }
+            return WriteJson(summary, outPath) && summary.Ok ? 0 : 1;
+        }
+
         if (!string.IsNullOrWhiteSpace(auth3Path))
         {
             if (!File.Exists(auth3Path))
@@ -1475,12 +1539,24 @@ internal static class Program
         if (acceptTimeoutSeconds > 0)
             cts.CancelAfter(TimeSpan.FromSeconds(acceptTimeoutSeconds));
 
+        // Standalone BLE CLI runs on the STA main thread until this dialog closes.
         var sender = new ShareSendEngine();
+        var picker = new OutgoingSelection(files, config, null, sender);
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        Application.EnableVisualStyles();
+        using var dialog = new TransferPromptForm(picker.Initial, picker.RefreshAsync, cts.Token);
+        Application.Run(dialog);
+        if (picker.Take(dialog.Choice) is not DiscoveredShareDevice selected || cts.IsCancellationRequested)
+        {
+            WriteJson(new { ok = false, stage = "choose", errorCode = "cancelled" }, outPath);
+            return 1;
+        }
+
         SendResult result = await sender
             .SendFilesAsync(
                 config,
                 files,
-                explicitTarget: null,
+                explicitTarget: selected,
                 onStatus: status => Console.WriteLine(status),
                 cts.Token)
             .ConfigureAwait(false);

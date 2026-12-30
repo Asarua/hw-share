@@ -419,6 +419,7 @@ public sealed class StarRiverEngine : IDisposable
     private Task? _acceptTask;
 
     public int ListenPort { get; private set; }
+    public bool CancelOffersOnDisconnect { get; set; }
     public Func<StarRiverIncomingOffer, CancellationToken, Task<bool>>? OnIncomingOfferAsync { get; set; }
     public event Action<StarRiverTransferProgress>? ProgressChanged;
     public event Action<string, string, StarRiverReceiveResult>? ReceiveCompleted;
@@ -439,19 +440,24 @@ public sealed class StarRiverEngine : IDisposable
         _onClipboardReceived = onClipboardReceived;
     }
 
-    public int StartServer(int preferredPort = 5684)
+    public int StartServer(int preferredPort = 5684, IPAddress? listenAddress = null, bool exclusive = false)
     {
+        listenAddress ??= IPAddress.Any;
         if (_listener != null) return ListenPort;
         int port = preferredPort;
         try
         {
-            _listener = new TcpListener(IPAddress.Any, port);
-            _listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+            _listener = new TcpListener(listenAddress, port);
+            if (exclusive)
+                _listener.ExclusiveAddressUse = true;
+            else
+                _listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
             _listener.Start(32);
         }
-        catch (SocketException)
+        catch (SocketException) when (!exclusive)
         {
-            _listener = new TcpListener(IPAddress.Any, 0);
+            _listener?.Stop();
+            _listener = new TcpListener(listenAddress, 0);
             _listener.Start(32);
         }
         ListenPort = ((IPEndPoint)_listener.LocalEndpoint).Port;
@@ -532,9 +538,9 @@ public sealed class StarRiverEngine : IDisposable
                 session.TotalBytes,
                 session.PeerApple);
 
-            bool accepted = OnIncomingOfferAsync != null
-                ? await OnIncomingOfferAsync(offer, ct)
-                : true;
+            bool accepted = CancelOffersOnDisconnect
+                ? await ConfirmWhileConnectedAsync(channel, offer, ct)
+                : OnIncomingOfferAsync != null && await OnIncomingOfferAsync(offer, ct);
             session.Accepted = accepted;
 
             var result = await RunReceiveSessionAsync(channel, session, ct);
@@ -571,6 +577,35 @@ public sealed class StarRiverEngine : IDisposable
                 }
             }
         }
+    }
+
+    private async Task<bool> ConfirmWhileConnectedAsync(
+        BufferedTcpChannel channel, StarRiverIncomingOffer offer, CancellationToken ct)
+    {
+        var confirm = OnIncomingOfferAsync;
+        if (confirm is null || ct.IsCancellationRequested) return false;
+
+        // A sender can cancel while the desktop is waiting for the user. Detect EOF
+        // without consuming frames that belong to the next phase of the protocol.
+        bool Disconnected()
+        {
+            try { return channel.RawSocket.Poll(0, SelectMode.SelectRead) && channel.RawSocket.Available == 0; }
+            catch (SocketException) { return true; }
+            catch (ObjectDisposedException) { return true; }
+        }
+
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var decision = confirm(offer, lifetime.Token);
+        while (!decision.IsCompleted)
+        {
+            if (ct.IsCancellationRequested || Disconnected())
+            {
+                lifetime.Cancel();
+                return false;
+            }
+            await Task.WhenAny(decision, Task.Delay(250, ct));
+        }
+        return await decision && !ct.IsCancellationRequested && !Disconnected();
     }
 
     private async Task<ReceiveSession> AcceptHandshakeAsync(BufferedTcpChannel channel, string fallbackName, CancellationToken ct)
@@ -673,7 +708,7 @@ public sealed class StarRiverEngine : IDisposable
             PeerIp = channel.PeerIp,
             PeerName = senderName,
             PeerApple = peerApple,
-            Accepted = true
+            Accepted = false
         };
     }
 

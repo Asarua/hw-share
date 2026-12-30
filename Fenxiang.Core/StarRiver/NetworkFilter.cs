@@ -164,6 +164,15 @@ public static class NetworkFilter
     public static bool IsVpnOrVirtualName(string? name)
     {
         if (string.IsNullOrWhiteSpace(name)) return false;
+        // Unix network bridges and container interfaces can report themselves
+        // as Ethernet. Don't advertise on them alongside the physical LAN.
+        if (!OperatingSystem.IsWindows() && (name.StartsWith("docker", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("veth", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("virbr", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("br-", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("bridge", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("utun", StringComparison.OrdinalIgnoreCase)))
+            return true;
         // WWAN/cellular adapters are not LAN-eligible and must never be let
         // through by the USB-tether shortcut below (e.g. "HUAWEI Mobile
         // Broadband" must not match "HUAWEI Mobile").
@@ -334,6 +343,7 @@ public static class NetworkFilter
             foreach (var ua in props.UnicastAddresses)
             {
                 var ip = ua.Address;
+                if (ip.AddressFamily != AddressFamily.InterNetwork) continue;
                 var mask = ua.IPv4Mask;
                 if (mask is null) continue;
 

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="sky" x1="8" y1="2" x2="51" y2="62" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#54BBFF"/>
+      <stop offset=".52" stop-color="#2778FF"/>
+      <stop offset="1" stop-color="#2053E8"/>
+    </linearGradient>
+    <linearGradient id="ice" x1="46" y1="30" x2="16" y2="51" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FBFFFF"/>
+      <stop offset="1" stop-color="#99ECFF"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="62" height="62" rx="17" fill="url(#sky)"/>
+  <path d="M12.7 31.6 21 21a5.4 5.4 0 0 1 4.3-2.1h10.8l-3.4-4.6a1.6 1.6 0 0 1 2.1-2.3l15 9.2a2.8 2.8 0 0 1 0 4.8l-15 9.2a1.6 1.6 0 0 1-2.1-2.3l3.4-4.6H23.5l-8.8 5.5c-1.5.9-3.1-.9-2-2.2Z" fill="white"/>
+  <path d="M51.3 32.4 43 43a5.4 5.4 0 0 1-4.3 2.1H27.9l3.4 4.6a1.6 1.6 0 0 1-2.1 2.3l-15-9.2a2.8 2.8 0 0 1 0-4.8l15-9.2a1.6 1.6 0 0 1 2.1 2.3l-3.4 4.6h12.6l8.8-5.5c1.5-.9 3.1.9 2 2.2Z" fill="url(#ice)"/>
+</svg>

@@ -3,7 +3,7 @@
     <Version>0.3.7</Version>
     <AssemblyVersion>$(Version).0</AssemblyVersion>
     <FileVersion>$(Version).0</FileVersion>
-    <InformationalVersion>$(Version)</InformationalVersion>
+    <InformationalVersion>$(Version)-manual.2</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>Fenxiang</Product>
     <Company>Fenxiang Contributors</Company>

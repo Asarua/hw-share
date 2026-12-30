@@ -8,7 +8,7 @@ namespace Fenxiang.Core.Config;
 /// Single source of truth for the shared on-disk locations used by the
 /// <c>LocalSystem</c> background service and the per-user tray.
 ///
-/// Everything lives under <c>%PROGRAMDATA%\Fenxiang</c>:
+/// Shared data lives under <c>%PROGRAMDATA%\Fenxiang</c>:
 /// <list type="bullet">
 /// <item><c>config.json</c></item>
 /// <item><c>auth\share.key</c></item>
@@ -17,8 +17,8 @@ namespace Fenxiang.Core.Config;
 /// <item><c>service.log</c></item>
 /// </list>
 ///
-/// The user-scoped <c>%LOCALAPPDATA%\Fenxiang</c> layout is only a
-/// migration source; new writes go to the shared root so both modes agree.
+/// The user-scoped <c>%LOCALAPPDATA%\Fenxiang</c> directory stores
+/// <c>tray.json</c> and may contain legacy files awaiting migration.
 /// No secret is embedded here and no path is machine-specific.
 /// </summary>
 public static class SharedDataPaths
@@ -50,7 +50,7 @@ public static class SharedDataPaths
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             DirectoryName);
 
-    /// <summary>Legacy per-user data directory: <c>%LOCALAPPDATA%\Fenxiang</c>.</summary>
+    /// <summary>Per-user data directory: <c>%LOCALAPPDATA%\Fenxiang</c>.</summary>
     public static string DefaultUserDataDir()
         => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),

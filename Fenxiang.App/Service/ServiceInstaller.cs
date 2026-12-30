@@ -306,9 +306,11 @@ public static class ServiceInstaller
         }
 
         using var service = new ServiceHandle(raw);
-        var status = QueryStatus(service.Value);
+        return ReadServiceState(service.Value);
+    }
 
-        return status.CurrentState switch
+    private static ServiceState ReadServiceState(IntPtr service) =>
+        QueryStatus(service).CurrentState switch
         {
             ServiceStopped => ServiceState.Stopped,
             ServiceStartPending => ServiceState.StartPending,
@@ -319,6 +321,59 @@ public static class ServiceInstaller
             ServicePaused => ServiceState.Stopped,
             _ => ServiceState.Stopped,
         };
+
+    /// <summary>Starts only the existing service, without writing any installation settings.</summary>
+    public static void StartIfStopped()
+    {
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("Windows services are only available on Windows.");
+
+        using var scm = OpenScm(ScManagerConnect);
+        var raw = OpenServiceW(scm.Value, ServiceName, ServiceStart | ServiceQueryStatus);
+        if (raw == IntPtr.Zero)
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+
+        using var service = new ServiceHandle(raw);
+        StartAndWait(() => ReadServiceState(service.Value), () =>
+        {
+            if (!StartServiceW(service.Value, 0, IntPtr.Zero))
+            {
+                int error = Marshal.GetLastWin32Error();
+                if (error != ErrorServiceAlreadyRunning)
+                    throw new Win32Exception(error);
+            }
+        }, TimeSpan.FromSeconds(20));
+    }
+
+    // Inject only the two SCM operations so tests can exercise transitions without touching Windows.
+    internal static void StartAndWait(Func<ServiceState> query, Action start, TimeSpan timeout)
+    {
+        var elapsed = Stopwatch.StartNew();
+        bool starting = false;
+        while (elapsed.Elapsed < timeout)
+        {
+            switch (query())
+            {
+                case ServiceState.Running:
+                    return;
+                case ServiceState.NotInstalled:
+                    throw new Win32Exception(ErrorServiceDoesNotExist);
+                case ServiceState.StartPending:
+                    starting = true;
+                    break;
+                case ServiceState.StopPending:
+                    break;
+                case ServiceState.Stopped:
+                    if (starting)
+                        throw new InvalidOperationException("The service stopped during startup.");
+                    start();
+                    starting = true;
+                    break;
+            }
+
+            Thread.Sleep(100);
+        }
+        throw new TimeoutException("Timed out waiting for FenxiangService to start.");
     }
 
     /// <summary>

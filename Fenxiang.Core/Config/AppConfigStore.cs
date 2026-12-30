@@ -105,6 +105,7 @@ public sealed class AppConfigStore
         if (string.IsNullOrWhiteSpace(config.PeerPolicy))
             config.PeerPolicy = AppConfig.OpenPeerPolicy;
 
+        config.AutoAcceptInbound = false; // Ignore auto-accept left by the upstream version.
         // Auth3KeyPath intentionally left as-is (null when the user has not imported a key).
         return config;
     }

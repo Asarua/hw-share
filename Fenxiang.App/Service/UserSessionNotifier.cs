@@ -1,7 +1,9 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 using System.Threading.Tasks;
 
 namespace Fenxiang.App.Service;
@@ -53,11 +55,6 @@ internal static class UserSessionNotifier
 
     private static void TryNotifyCore(string title, string body, string? openDirectory)
     {
-        IntPtr userToken = IntPtr.Zero;
-        IntPtr launchToken = IntPtr.Zero;
-        IntPtr environmentBlock = IntPtr.Zero;
-        PROCESS_INFORMATION processInformation = default;
-
         try
         {
             string exePath = Environment.ProcessPath
@@ -84,98 +81,96 @@ internal static class UserSessionNotifier
                 return;
             }
 
-            uint sessionId = WTSGetActiveConsoleSessionId();
-            if (sessionId == InvalidSessionId)
-            {
-                StartupLog.Write("notify_no_session");
+            using var user = OpenInteractiveIdentity(ActiveSession, preferShell: true);
+            if (user is null)
                 return;
-            }
-
-            // Prefer the interactive desktop shell's own primary token, which
-            // exactly matches Explorer's user and integrity context. Only fall
-            // back to WTSQueryUserToken when no explorer token is obtainable.
-            if (!TryGetShellToken(sessionId, out userToken) || userToken == IntPtr.Zero)
-            {
-                userToken = IntPtr.Zero;
-                if (!WTSQueryUserToken(sessionId, out userToken) || userToken == IntPtr.Zero)
-                {
-                    StartupLog.Write("notify_token_err:" + Marshal.GetLastWin32Error());
-                    return;
-                }
-            }
-
-            launchToken = ResolveInteractiveToken(userToken);
-
-            if (!CreateEnvironmentBlock(out environmentBlock, launchToken, false))
-            {
-                environmentBlock = IntPtr.Zero;
-                StartupLog.Write("notify_env_err:" + Marshal.GetLastWin32Error());
-                return;
-            }
-
-            var commandLine = new StringBuilder();
-            commandLine.Append('"').Append(exePath).Append('"');
-            commandLine.Append(' ').Append(notifyArgs);
-
-            var startupInfo = new STARTUPINFO
-            {
-                cb = Marshal.SizeOf<STARTUPINFO>(),
-                lpDesktop = "winsta0\\default",
-                dwFlags = StartfUseShowWindow,
-                wShowWindow = SwShowNoActivate
-            };
-
-            bool created = CreateProcessAsUserW(
-                launchToken,
-                null,
-                commandLine,
-                IntPtr.Zero,
-                IntPtr.Zero,
-                false,
-                CreateUnicodeEnvironment | CreateNoWindow,
-                environmentBlock,
-                workDir,
-                ref startupInfo,
-                out processInformation);
-
-            if (!created)
-            {
-                StartupLog.Write("notify_spawn_err:" + Marshal.GetLastWin32Error());
-                return;
-            }
-
-            StartupLog.Write("notify_spawn_ok");
+            using var child = StartDesktopProcess(user, notifyArgs, activate: false, out _);
+            if (child is not null)
+                StartupLog.Write("notify_spawn_ok");
         }
         catch (Exception ex)
         {
             StartupLog.Write("notify_ex:" + ex.GetType().Name);
         }
+    }
+
+    internal static uint ActiveSession => WTSGetActiveConsoleSessionId();
+
+    // Consent dialogs use the user token for the specific console session. Only
+    // best-effort notifications may take a token from a process named explorer.
+    internal static WindowsIdentity? OpenInteractiveIdentity(uint sessionId, bool preferShell = false)
+    {
+        if (sessionId == InvalidSessionId || sessionId == 0)
+            return null;
+
+        IntPtr userToken = IntPtr.Zero;
+        IntPtr launchToken = IntPtr.Zero;
+        try
+        {
+            if (!preferShell || !TryGetShellToken(sessionId, out userToken) || userToken == IntPtr.Zero)
+            {
+                if (!WTSQueryUserToken(sessionId, out userToken) || userToken == IntPtr.Zero)
+                {
+                    StartupLog.Write("desktop_token_err:" + Marshal.GetLastWin32Error());
+                    return null;
+                }
+            }
+
+            launchToken = ResolveInteractiveToken(userToken);
+            // WindowsIdentity owns a duplicate of the token.
+            return new WindowsIdentity(launchToken);
+        }
         finally
         {
-            if (processInformation.hProcess != IntPtr.Zero)
-            {
-                CloseHandle(processInformation.hProcess);
-            }
-
-            if (processInformation.hThread != IntPtr.Zero)
-            {
-                CloseHandle(processInformation.hThread);
-            }
-
             if (launchToken != IntPtr.Zero && launchToken != userToken)
-            {
                 CloseHandle(launchToken);
-            }
-
             if (userToken != IntPtr.Zero)
-            {
                 CloseHandle(userToken);
+        }
+    }
+
+    internal static SafeProcessHandle? StartDesktopProcess(
+        WindowsIdentity user, string arguments, bool activate, out int processId)
+    {
+        processId = 0;
+        var exePath = Environment.ProcessPath;
+        if (string.IsNullOrEmpty(exePath))
+            return null;
+
+        if (!CreateEnvironmentBlock(out var environmentBlock, user.AccessToken, false))
+        {
+            StartupLog.Write("desktop_env_err:" + Marshal.GetLastWin32Error());
+            return null;
+        }
+
+        try
+        {
+            var commandLine = new StringBuilder();
+            commandLine.Append('"').Append(exePath).Append("\" ").Append(arguments);
+            var startupInfo = new STARTUPINFO
+            {
+                cb = Marshal.SizeOf<STARTUPINFO>(),
+                lpDesktop = "winsta0\\default",
+                dwFlags = activate ? 0 : StartfUseShowWindow,
+                wShowWindow = SwShowNoActivate
+            };
+
+            if (!CreateProcessAsUserW(
+                    user.AccessToken, exePath, commandLine, IntPtr.Zero, IntPtr.Zero,
+                    false, CreateUnicodeEnvironment | CreateNoWindow, environmentBlock,
+                    Path.GetDirectoryName(exePath), ref startupInfo, out var child))
+            {
+                StartupLog.Write("desktop_spawn_err:" + Marshal.GetLastWin32Error());
+                return null;
             }
 
-            if (environmentBlock != IntPtr.Zero)
-            {
-                DestroyEnvironmentBlock(environmentBlock);
-            }
+            CloseHandle(child.hThread);
+            processId = child.dwProcessId;
+            return new SafeProcessHandle(child.hProcess, ownsHandle: true);
+        }
+        finally
+        {
+            DestroyEnvironmentBlock(environmentBlock);
         }
     }
 
@@ -590,7 +585,7 @@ internal static class UserSessionNotifier
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CreateEnvironmentBlock(
         out IntPtr lpEnvironment,
-        IntPtr hToken,
+        SafeAccessTokenHandle hToken,
         [MarshalAs(UnmanagedType.Bool)] bool bInherit);
 
     [DllImport("userenv.dll", SetLastError = true)]
@@ -619,7 +614,7 @@ internal static class UserSessionNotifier
     [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CreateProcessAsUserW(
-        IntPtr hToken,
+        SafeAccessTokenHandle hToken,
         string? lpApplicationName,
         StringBuilder lpCommandLine,
         IntPtr lpProcessAttributes,

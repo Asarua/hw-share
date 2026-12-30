@@ -26,7 +26,7 @@ internal sealed class AppConfigStoreTests
         Check.False(config.AutoStart, "default AutoStart must be false");
         Check.Null(config.Auth3KeyPath, "default Auth3KeyPath must be null");
         Check.Equal(AppConfig.OpenPeerPolicy, config.PeerPolicy, "default PeerPolicy");
-        Check.True(config.AutoAcceptInbound, "default AutoAcceptInbound must be true");
+        Check.False(config.AutoAcceptInbound, "default AutoAcceptInbound must be false");
     }
 
     [Test]
@@ -105,7 +105,7 @@ internal sealed class AppConfigStoreTests
 
         Check.Equal(AppConfig.DefaultSaveDirectory(), config.SaveDirectory, "corrupt json -> default SaveDirectory");
         Check.False(config.AutoStart, "corrupt json -> AutoStart false");
-        Check.True(config.AutoAcceptInbound, "corrupt json -> AutoAcceptInbound default true");
+        Check.False(config.AutoAcceptInbound, "corrupt json -> AutoAcceptInbound default false");
     }
 
     [Test]

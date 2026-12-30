@@ -1,0 +1,11 @@
+{
+  "identifier": "main",
+  "description": "Local window can subscribe to typed transfer updates. Files and OS actions are validated by Rust.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}
