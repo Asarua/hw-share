@@ -17,7 +17,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc, Mutex,
+        mpsc, Arc, Mutex, Weak,
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -54,15 +54,16 @@ struct Decision {
     response: mpsc::Sender<bool>,
 }
 
-// Track all sockets, including secondary channels, so stopping sharing interrupts
-// blocked sends, reads and confirmation waits without waiting for a network timeout.
+// Cancel through the same socket that is doing I/O. On Windows, shutdown on
+// a duplicated handle can report NotConnected while the original is still
+// waiting for a reply. Weak references never keep finished channels open.
 #[derive(Default)]
 struct Job {
     cancelled: AtomicBool,
-    sockets: Mutex<Vec<TcpStream>>,
+    sockets: Mutex<Vec<Weak<TcpStream>>>,
 }
 impl Job {
-    fn track(&self, socket: TcpStream) -> Result<TcpStream> {
+    fn track(&self, socket: TcpStream) -> Result<Arc<TcpStream>> {
         // Accepted sockets inherit nonblocking mode on Windows.
         socket.set_nonblocking(false)?;
         socket.set_nodelay(true)?;
@@ -70,10 +71,11 @@ impl Job {
         socket.set_write_timeout(Some(Duration::from_secs(20)))?;
         let mut sockets = self.sockets.lock().unwrap();
         self.check()?;
-        sockets.push(socket.try_clone()?);
+        let socket = Arc::new(socket);
+        sockets.push(Arc::downgrade(&socket));
         Ok(socket)
     }
-    fn connect(&self, addr: SocketAddr) -> Result<TcpStream> {
+    fn connect(&self, addr: SocketAddr) -> Result<Arc<TcpStream>> {
         self.check()?;
         self.track(TcpStream::connect_timeout(&addr, Duration::from_secs(8))?)
     }
@@ -83,7 +85,8 @@ impl Job {
     }
     fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);
-        for socket in self.sockets.lock().unwrap().iter() {
+        let sockets = std::mem::take(&mut *self.sockets.lock().unwrap());
+        for socket in sockets.into_iter().filter_map(|socket| socket.upgrade()) {
             let _ = socket.shutdown(Shutdown::Both);
         }
     }
@@ -215,18 +218,17 @@ impl Endpoint {
         }
     }
     fn receive(&self, job: &Job, socket: TcpStream, fallback: &str) -> Result<()> {
-        let mut tcp = job.track(socket)?;
-        let (session, invite) = auth::incoming(&mut tcp, &self.identity, fallback)?;
-        let accepted = self.confirm(&tcp, &invite, WINDOW)?;
+        let tcp = job.track(socket)?;
+        let (session, invite) = auth::incoming(&tcp, &self.identity, fallback)?;
         let mut ctl = Control::new(
-            &mut tcp,
+            &tcp,
             &self.identity,
             &self.prefs.name,
             self.mobile,
             job,
             session,
         )?;
-        if !accepted {
+        if !self.confirm(&tcp, &invite, WINDOW)? {
             let _ = ctl.decide(false);
             return Ok(());
         }
@@ -268,9 +270,9 @@ impl Endpoint {
         ensure!(bytes < (1 << 53), "文件过大");
         let mut progress = self.progress(job, "send", &peer.name, bytes);
         progress(&files[0].name, 0)?;
-        let mut tcp = job.connect((peer.host.parse::<std::net::IpAddr>()?, peer.port).into())?;
+        let tcp = job.connect((peer.host.parse::<std::net::IpAddr>()?, peer.port).into())?;
         let session = auth::outgoing(
-            &mut tcp,
+            &tcp,
             &self.identity,
             expected,
             &self.prefs.name,
@@ -278,7 +280,7 @@ impl Endpoint {
             bytes,
         )?;
         Control::new(
-            &mut tcp,
+            &tcp,
             &self.identity,
             &self.prefs.name,
             self.mobile,

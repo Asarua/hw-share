@@ -48,9 +48,9 @@ fn hello(id: &Identity, ack: bool) -> Result<Vec<u8>> {
     )
 }
 
-fn exchange(socket: &mut TcpStream, expected: u8) -> Result<Vec<u8>> {
+fn exchange(mut socket: &TcpStream, expected: u8) -> Result<Vec<u8>> {
     for _ in 0..6 {
-        let packet = read_frame(socket)?;
+        let packet = read_frame(&mut socket)?;
         let (mode, _, body) = envelope(&packet)?;
         if mode == 2 {
             continue;
@@ -120,7 +120,7 @@ fn announce(files: &[FileGrant], name: &str, size: u64, apple: bool) -> Vec<u8> 
 }
 
 pub fn outgoing(
-    socket: &mut TcpStream,
+    mut socket: &TcpStream,
     id: &Identity,
     expected: &str,
     name: &str,
@@ -128,7 +128,7 @@ pub fn outgoing(
     total: u64,
 ) -> Result<Session> {
     socket.write_all(&hello(id, false)?)?;
-    let ack = read_frame(socket)?;
+    let ack = read_frame(&mut socket)?;
     ensure!(ack.module == 8 && ack.flags == 1, "对方未接受连接");
     let info = decode(&ack.body)?;
     let device = info["DEVICE_ID"].as_str().unwrap_or_default();
@@ -149,7 +149,7 @@ pub fn outgoing(
         .concat()
     };
     socket.write_all(&handshake(&id.hash, &tlv(2, &fields), 2)?)?;
-    let response = read_frame(socket)?;
+    let response = read_frame(&mut socket)?;
     let (mode, _, cap) = envelope(&response)?;
     let mgf_sha1 = match mode {
         2 => !apple,
@@ -157,7 +157,7 @@ pub fn outgoing(
             .iter()
             .any(|(tag, b)| *tag == 1 && String::from_utf8_lossy(b).contains("next_recv")) =>
         {
-            ensure!(envelope(&read_frame(socket)?)?.0 == 2, "对方正忙");
+            ensure!(envelope(&read_frame(&mut socket)?)?.0 == 2, "对方正忙");
             !apple
         }
         0 => {
@@ -227,13 +227,13 @@ fn parse_offer(body: &[u8], fallback: &str) -> Result<Invitation> {
 }
 
 pub fn incoming(
-    socket: &mut TcpStream,
+    mut socket: &TcpStream,
     id: &Identity,
     fallback: &str,
 ) -> Result<(Session, Invitation)> {
     let mut ignored = 0;
     let apple = loop {
-        let first = read_frame(socket)?;
+        let first = read_frame(&mut socket)?;
         let obj = decode(&first.body)?;
         if obj["CODE"] == 4 {
             break obj["PKG_NAME"] == "com.huawei.nearby";
@@ -257,7 +257,7 @@ pub fn incoming(
     let sealed = aes_seal(&fields[16..], &fields[..16], &key)?;
     let ciphertext = rsa_encrypt(der, &tlv(6, &tlv(4, &sealed)), false)?;
     socket.write_all(&rsa_frame(&id.hash, &ciphertext, 0)?)?;
-    let body = open(&read_frame(socket)?, &key)?;
+    let body = open(&read_frame(&mut socket)?, &key)?;
     Ok((Session { key, apple }, parse_offer(&body, fallback)?))
 }
 

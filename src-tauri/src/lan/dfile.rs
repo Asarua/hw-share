@@ -77,13 +77,13 @@ fn settings(sender: bool, apple: bool, caps: u32) -> Vec<u8> {
     body
 }
 
-pub fn setup_send(stream: &mut TcpStream, key: &[u8; 32], apple: bool) -> Result<Session> {
+pub fn setup_send(stream: &TcpStream, key: &[u8; 32], apple: bool) -> Result<Session> {
     let caps = if apple { 7 } else { 1 };
     Packet::plain(SETTINGS, &settings(true, apple, caps)).write(stream)?;
     Session::read_settings(stream, key, apple)
 }
 
-pub fn setup_receive(stream: &mut TcpStream, key: &[u8; 32], apple: bool) -> Result<Session> {
+pub fn setup_receive(stream: &TcpStream, key: &[u8; 32], apple: bool) -> Result<Session> {
     let session = Session::read_settings(stream, key, apple)?;
     let caps = if matches!(session.cipher, Cipher::ChaCha(_)) {
         2
@@ -95,14 +95,14 @@ pub fn setup_receive(stream: &mut TcpStream, key: &[u8; 32], apple: bool) -> Res
     Ok(session)
 }
 
-fn congest(stream: &mut TcpStream) -> Result<()> {
+fn congest(stream: &TcpStream) -> Result<()> {
     let mut body = [0; 24];
     body[..12].copy_from_slice(&[0, 0, 1, 0xb0, 0, 0, 1, 0xb0, 0xff, 0xff, 0xff, 0xea]);
     Packet::plain(CONGEST, &body).write(stream)
 }
 
 impl Session {
-    fn read_settings(stream: &mut TcpStream, key: &[u8; 32], apple: bool) -> Result<Self> {
+    fn read_settings(stream: &TcpStream, key: &[u8; 32], apple: bool) -> Result<Self> {
         let mut packet = Packet::default();
         packet.read(stream)?;
         ensure!(packet.kind() == SETTINGS, "缺少 DFile 传输设置");
@@ -206,14 +206,14 @@ impl Packet {
         u16::from_be_bytes([self.0[4], self.0[5]])
     }
 
-    fn write(&mut self, stream: &mut TcpStream) -> Result<()> {
+    fn write(&mut self, mut stream: &TcpStream) -> Result<()> {
         let size = u16::try_from(self.0.len() - HEADER)?;
         self.0[6..8].copy_from_slice(&size.to_be_bytes());
         stream.write_all(&self.0)?;
         Ok(())
     }
 
-    fn read(&mut self, stream: &mut TcpStream) -> Result<()> {
+    fn read(&mut self, mut stream: &TcpStream) -> Result<()> {
         self.0.resize(HEADER, 0);
         stream.read_exact(&mut self.0)?;
         let size = u16::from_be_bytes([self.0[6], self.0[7]]) as usize;
@@ -252,7 +252,7 @@ impl Packet {
 }
 
 fn send_manifest(
-    stream: &mut TcpStream,
+    stream: &TcpStream,
     session: &Session,
     trans: u16,
     batch: &[FileGrant],
@@ -295,7 +295,7 @@ impl Meter<'_, '_> {
 }
 
 fn send_file(
-    stream: &mut TcpStream,
+    stream: &TcpStream,
     session: &Session,
     trans: u16,
     id: u16,
@@ -345,7 +345,7 @@ fn send_file(
 }
 
 pub fn send(
-    stream: &mut TcpStream,
+    stream: &TcpStream,
     session: &Session,
     files: &[FileGrant],
     progress: &mut Progress<'_>,
@@ -529,7 +529,7 @@ impl Manifest {
 }
 
 fn receive_manifest(
-    stream: &mut TcpStream,
+    stream: &TcpStream,
     session: &Session,
     packet: &mut Packet,
     previous: Option<u16>,
@@ -561,7 +561,7 @@ fn receive_manifest(
 }
 
 fn receive_batch(
-    stream: &mut TcpStream,
+    stream: &TcpStream,
     session: &Session,
     trans: u16,
     root: &Path,
@@ -630,7 +630,7 @@ fn receive_batch(
 }
 
 pub fn receive(
-    stream: &mut TcpStream,
+    stream: &TcpStream,
     session: &Session,
     root: &Path,
     count: u64,
@@ -741,17 +741,17 @@ mod tests {
         let inbox = root.path().join("receive");
         fs::create_dir(&inbox)?;
         fs::write(inbox.join("照片.jpg"), b"keep")?;
-        let (mut left, mut right) = loopback()?;
+        let (left, right) = loopback()?;
         let key = [5; 32];
         let count = files.len() as u64;
         let sender = std::thread::spawn(move || -> Result<()> {
-            let session = setup_send(&mut left, &key, true)?;
-            send(&mut left, &session, &files, &mut |_, _| Ok(()))
+            let session = setup_send(&left, &key, true)?;
+            send(&left, &session, &files, &mut |_, _| Ok(()))
         });
-        let session = setup_receive(&mut right, &key, false)?;
+        let session = setup_receive(&right, &key, false)?;
         let mut total = 0;
         receive(
-            &mut right,
+            &right,
             &session,
             &inbox,
             count,
@@ -777,15 +777,15 @@ mod tests {
         fs::write(&source, vec![1; CHUNK + 1])?;
         let file = grant(&source, "test.bin".into());
         let inbox = root.path().join("receive");
-        let (mut left, mut right) = loopback()?;
+        let (left, right) = loopback()?;
         let key = [3; 32];
         let sender = std::thread::spawn(move || -> Result<()> {
-            let session = setup_send(&mut left, &key, false)?;
-            send(&mut left, &session, &[file], &mut |_, _| Ok(()))
+            let session = setup_send(&left, &key, false)?;
+            send(&left, &session, &[file], &mut |_, _| Ok(()))
         });
-        let session = setup_receive(&mut right, &key, false)?;
+        let session = setup_receive(&right, &key, false)?;
         let err = receive(
-            &mut right,
+            &right,
             &session,
             &inbox,
             1,

@@ -55,7 +55,10 @@ fn peer(port: u16) -> Peer {
 fn offer(rx: &mpsc::Receiver<TransferEvent>) -> Result<Offer> {
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(12) {
-        if let TransferEvent::Offer(o) = rx.recv_timeout(Duration::from_secs(12))? {
+        if let TransferEvent::Offer(o) = rx
+            .recv_timeout(Duration::from_secs(12))
+            .context("waiting for the incoming offer")?
+        {
             return Ok(o);
         }
     }
@@ -166,6 +169,33 @@ fn changed_recipient_rejected_before_any_offer() -> Result<()> {
 }
 
 #[test]
+fn job_does_not_hold_closed_channels_and_cancels_all_live_ones() -> Result<()> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let job = Job::default();
+    let connect = || -> Result<_> {
+        let client = job.connect(listener.local_addr()?)?;
+        let peer = listener.accept()?.0;
+        peer.set_read_timeout(Some(Duration::from_secs(3)))?;
+        Ok((client, peer))
+    };
+
+    let (control, first) = connect()?;
+    let (preview, second) = connect()?;
+    let (data, third) = connect()?;
+
+    // A finished channel must close even while the job and other channels live.
+    drop(preview);
+    assert_eq!(second.peek(&mut [0]).context("preview stayed open")?, 0);
+    job.check()?;
+    job.cancel();
+    assert_eq!(first.peek(&mut [0]).context("control stayed open")?, 0);
+    assert_eq!(third.peek(&mut [0]).context("data stayed open")?, 0);
+    assert!(job.connect(listener.local_addr()?).is_err());
+    drop((control, data));
+    Ok(())
+}
+
+#[test]
 fn cancelling_the_sender_closes_the_prompt_without_writing() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let (sender, _) = endpoint(dir.path(), true)?;
@@ -182,7 +212,9 @@ fn cancelling_the_sender_closes_the_prompt_without_writing() -> Result<()> {
     let sending = thread::spawn(move || sender.send(&tx, &target, &expected, &items));
     let o = offer(&events)?;
     job.cancel();
-    let event = events.recv_timeout(Duration::from_secs(3))?;
+    let event = events
+        .recv_timeout(Duration::from_secs(3))
+        .context("waiting for OfferClosed after sender cancellation")?;
     assert!(matches!(event, TransferEvent::OfferClosed{offer_id} if offer_id==o.offer_id));
     assert!(receiver.answer(&o.offer_id, true).is_err());
     assert!(sending.join().unwrap().is_err());

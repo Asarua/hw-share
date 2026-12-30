@@ -15,6 +15,7 @@ use std::{
     io::{self, Write},
     net::{IpAddr, TcpListener, TcpStream},
     path::Path,
+    sync::Arc,
     time::{Duration, Instant},
 };
 const META: u32 = 0xffff0002;
@@ -25,7 +26,7 @@ const FILE_BUS: &str = "IShareReceiverFileSession";
 type Key = [u8; 32];
 
 pub struct Control<'a> {
-    tcp: &'a mut TcpStream,
+    tcp: &'a TcpStream,
     id: &'a Identity,
     name: &'a str,
     job: &'a Job,
@@ -36,7 +37,7 @@ pub struct Control<'a> {
     mobile: bool,
 }
 struct Preview {
-    tcp: TcpStream,
+    tcp: Arc<TcpStream>,
     key: Key,
 }
 
@@ -84,8 +85,8 @@ fn pending(socket: &TcpStream) -> Result<bool> {
         Err(e) => Err(e.into()),
     }
 }
-fn raw_channel(tcp: &mut TcpStream, key: &Key) -> Result<(Header, Vec<u8>)> {
-    let f = read_frame(tcp)?;
+fn raw_channel(mut tcp: &TcpStream, key: &Key) -> Result<(Header, Vec<u8>)> {
+    let f = read_frame(&mut tcp)?;
     open_channel(
         &Frame::wrapped(21, frame(f.module, f.seq, f.flags, &f.body)?),
         key,
@@ -94,11 +95,13 @@ fn raw_channel(tcp: &mut TcpStream, key: &Key) -> Result<(Header, Vec<u8>)> {
 impl Preview {
     fn send(&mut self, ctl: &Control, seq: u32, data: &[u8]) -> Result<()> {
         let inner = encrypted_envelope(&ctl.id.hash, &ctl.session.key, data)?;
-        self.tcp.write_all(&bytes_frame(&self.key, &inner, seq)?)?;
+        self.tcp
+            .as_ref()
+            .write_all(&bytes_frame(&self.key, &inner, seq)?)?;
         Ok(())
     }
     fn read(&mut self, ctl: &Control) -> Result<Vec<u8>> {
-        let (_, body) = read_bytes(&mut self.tcp, &self.key)?;
+        let (_, body) = read_bytes(&mut self.tcp.as_ref(), &self.key)?;
         open(&Frame::wrapped(9, body), &ctl.session.key)
     }
     fn announce(&mut self, ctl: &Control, files: &[FileGrant]) -> Result<()> {
@@ -136,7 +139,7 @@ impl Preview {
                 return Ok(());
             }
             if pending(ctl.tcp)? {
-                let f = read_frame(ctl.tcp)?;
+                let f = read_frame(&mut ctl.tcp)?;
                 if f.module == 9
                     && ctl.handle(&open(&f, &ctl.session.key)?, &mut accepted, &mut echoed)?
                 {
@@ -152,7 +155,7 @@ impl Preview {
 
 impl<'a> Control<'a> {
     pub fn new(
-        tcp: &'a mut TcpStream,
+        tcp: &'a TcpStream,
         id: &'a Identity,
         name: &'a str,
         mobile: bool,
@@ -227,7 +230,7 @@ impl<'a> Control<'a> {
         }
         Ok(preview)
     }
-    fn dial(&self, msg: &Value, ip_field: &str) -> Result<TcpStream> {
+    fn dial(&self, msg: &Value, ip_field: &str) -> Result<Arc<TcpStream>> {
         let addr = msg[ip_field]
             .as_str()
             .context("缺少通道地址")?
@@ -237,7 +240,7 @@ impl<'a> Control<'a> {
         ensure!(port > 0, "无效端口");
         self.job.connect((addr, port).into())
     }
-    fn accept_channel(&mut self, h: Header, mut reply: Value) -> Result<TcpStream> {
+    fn accept_channel(&mut self, h: Header, mut reply: Value) -> Result<Arc<TcpStream>> {
         let server = TcpListener::bind((self.local, 0))?;
         server.set_nonblocking(true)?;
         reply["P2P_PORT"] = json!(server.local_addr()?.port());
@@ -281,7 +284,7 @@ impl<'a> Control<'a> {
         encode(msg)
     }
     fn connect_preview(&self, msg: &Value) -> Result<Preview> {
-        let mut tcp = self.dial(msg, "P2P_IP")?;
+        let tcp = self.dial(msg, "P2P_IP")?;
         let key = random::<32>();
         let flags = if self.session.apple { 0x90 } else { 0x94 };
         let hello = channel(
@@ -290,15 +293,15 @@ impl<'a> Control<'a> {
             &self.request(true, &key),
             0,
         )?;
-        tcp.write_all(&hello[24..])?;
-        let (h, _) = raw_channel(&mut tcp, &self.session.key)?;
+        tcp.as_ref().write_all(&hello[24..])?;
+        let (h, _) = raw_channel(&tcp, &self.session.key)?;
         ensure!(h.1 == 6, "字节通道握手失败");
         Ok(Preview { tcp, key })
     }
     fn accept_preview(&mut self, h: Header) -> Result<Preview> {
-        let mut tcp =
+        let tcp =
             self.accept_channel(h, json!({"CODE":3,"P2P_IP":self.local,"PROTOCOL_TYPE":4}))?;
-        let (header, body) = raw_channel(&mut tcp, &self.session.key)?;
+        let (header, body) = raw_channel(&tcp, &self.session.key)?;
         let obj = decode(&body)?;
         ensure!(
             header.1 == 6 && obj["CODE"] == 1 && obj["BUS_NAME"] == BYTE_BUS,
@@ -317,7 +320,7 @@ impl<'a> Control<'a> {
             &encode(msg),
             0,
         )?;
-        tcp.write_all(&ack[24..])?;
+        tcp.as_ref().write_all(&ack[24..])?;
         Ok(Preview { tcp, key })
     }
 
@@ -336,7 +339,7 @@ impl<'a> Control<'a> {
         self.tcp.set_read_timeout(Some(Duration::from_secs(40)))?;
         for _ in 0..64 {
             self.job.check()?;
-            let f = read_frame(self.tcp)?;
+            let f = read_frame(&mut self.tcp)?;
             if f.module == 9 {
                 let was = confirmed;
                 preview_ok |=
@@ -379,13 +382,13 @@ impl<'a> Control<'a> {
                 }
                 (DATA, 17, 1) => {
                     let mut p = preview.take().context("缺少字节通道")?;
-                    let mut stream = self.dial(&decode(&payload)?, "MY_IP")?;
-                    let session = dfile::setup_send(&mut stream, &file_key, self.session.apple)?;
+                    let stream = self.dial(&decode(&payload)?, "MY_IP")?;
+                    let session = dfile::setup_send(&stream, &file_key, self.session.apple)?;
                     if !self.session.apple {
                         p.announce(self, files)?;
                     }
                     p.wait_ok(self, preview_ok)?;
-                    dfile::send(&mut stream, &session, files, progress)?;
+                    dfile::send(&stream, &session, files, progress)?;
                     return Ok(());
                 }
                 _ => {}
@@ -417,7 +420,7 @@ impl<'a> Control<'a> {
         let mut meta = false;
         for _ in 0..64 {
             self.job.check()?;
-            let f = read_frame(self.tcp)?;
+            let f = read_frame(&mut self.tcp)?;
             if f.module == 9 {
                 self.handle(&open(&f, &self.session.key)?, &mut accepted, &mut echoed)?;
                 if echoed && !meta && self.session.apple {
@@ -449,8 +452,8 @@ impl<'a> Control<'a> {
                     let key = key_of(&msg)?;
                     let reply = json!({"MY_CHANNEL_ID":1,"MY_IP":self.local,"CODE":1538,"STREAM_TYPE":255,
                         "PKG_NAME":PACKAGE,"BUSINESS_TYPE":3,"API_VERSION":0,"TRANS_CAPABILITY":0,"UDP_CHANNEL_CAPABILITY":0});
-                    let mut stream = self.accept_channel(h, reply)?;
-                    let session = dfile::setup_receive(&mut stream, &key, self.session.apple)?;
+                    let stream = self.accept_channel(h, reply)?;
+                    let session = dfile::setup_receive(&stream, &key, self.session.apple)?;
                     let list = p.read(self)?;
                     require(&list, 8)?;
                     let ok = command(8, b"previewOK");
@@ -462,7 +465,7 @@ impl<'a> Control<'a> {
                     let mut last = Instant::now();
                     let mut seq = 1;
                     dfile::receive(
-                        &mut stream,
+                        &stream,
                         &session,
                         root,
                         invite.count,
