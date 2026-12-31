@@ -98,7 +98,16 @@ class ReleaseTests(unittest.TestCase):
                                 write_notices(archive, "")
                     else:
                         path.write_bytes(target.encode())
-            release.stage(source, output, APP)
+
+            def sign_fixture(src, dest, package, version, abi, credentials):
+                self.assertEqual((package, version, credentials), ("com.asarua.hw_share", "0.1.0", ("key", "pass")))
+                with ZipFile(src) as before, ZipFile(dest, "w") as after:
+                    after.writestr("target", before.read("target"))
+                    after.writestr("test-signature", abi)
+
+            with patch.object(release.android_signing, "sign_apk", side_effect=sign_fixture) as signer:
+                release.stage(source, output, APP, ("key", "pass"))
+            self.assertEqual(signer.call_count, 3)
             rows = (output / "SHA256SUMS.txt").read_text().splitlines()
             self.assertEqual(len(rows), 21)
             self.assertEqual(len(list(output.iterdir())), 22)
@@ -117,8 +126,11 @@ class ReleaseTests(unittest.TestCase):
                     self.assertEqual(linux.read_bytes(), f"{target}-unknown-linux-gnu".encode())
 
             for arch, target in [("arm64", "aarch64"), ("x86", "i686"), ("x86_64", "x86_64")]:
-                with ZipFile(output / f"hw-share-0.1.0-android-{arch}-unsigned.apk") as apk:
+                with ZipFile(output / f"hw-share-0.1.0-android-{arch}.apk") as apk:
                     self.assertEqual(apk.read("target"), f"{target}-linux-android".encode())
+                    self.assertEqual(apk.read("test-signature"), b"arm64-v8a" if arch == "arm64" else arch.encode())
+            with ZipFile(output / "hw-share-0.1.0-ios-arm64-unsigned.ipa") as ipa:
+                self.assertEqual(ipa.namelist(), ["target"])
 
             for abi, *_ in HAPS.values():
                 with ZipFile(output / f"hw-share-0.1.0-openharmony-{abi}-unsigned.hap") as hap:

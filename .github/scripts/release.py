@@ -9,15 +9,23 @@ import stat
 import subprocess
 import zipfile
 
+import android_signing
 import app_version
 from build_matrix import check_openharmony, load_targets
 
 ROOT = Path(__file__).resolve().parents[2]
 
+# Extract the two step-scoped secrets before load_targets invokes Node.
+if __name__ == "__main__":
+    signing_credentials = android_signing.take_credentials()
+
 BUILDS = load_targets()
+ANDROID = {row["target"]: row["abi"] for row in BUILDS["mobile"] if row["target"].endswith("-linux-android")}
 OPENHARMONY = {row["target"]: row for row in BUILDS["openharmony"]}
 PACKAGES = {row["target"]: row["packages"] for rows in BUILDS.values() for row in rows}
-PRODUCT = json.loads((ROOT / "src-tauri/tauri.conf.json").read_text(encoding="utf-8"))["productName"]
+CONFIG = json.loads((ROOT / "src-tauri/tauri.conf.json").read_text(encoding="utf-8"))
+PRODUCT = CONFIG["productName"]
+ANDROID_ID = CONFIG["identifier"].replace("-", "_")
 
 
 def notice_text(data: bytes) -> str:
@@ -121,7 +129,7 @@ def verify_hap(archive: zipfile.ZipFile, target: str, app: dict) -> None:
     check_openharmony(payload)
 
 
-def stage(artifacts: Path, output: Path, app: dict) -> None:
+def stage(artifacts: Path, output: Path, app: dict, credentials: tuple[str, str] = ("", "")) -> None:
     value = app["versionName"]
     expected = workspace_notices()
     output.mkdir()  # Never include leftovers from a previous run.
@@ -146,7 +154,10 @@ def stage(artifacts: Path, output: Path, app: dict) -> None:
                     if target in OPENHARMONY:
                         verify_hap(archive, target, app)
             dest = output / f"hw-share-{value}-{suffix}"
-            shutil.copyfile(src, dest)
+            if target in ANDROID:
+                android_signing.sign_apk(src, dest, ANDROID_ID, value, ANDROID[target], credentials)
+            else:
+                shutil.copyfile(src, dest)
             with dest.open("rb") as asset:
                 digest = hashlib.file_digest(asset, "sha256").hexdigest()
             checksums.append(f"{digest}  {dest.name}\n")
@@ -164,4 +175,4 @@ if __name__ == "__main__":
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as outputs:
                 print(f"tag={tag}", file=outputs)
     else:
-        stage(Path("artifacts"), Path("release"), app)
+        stage(Path("artifacts"), Path("release"), app, signing_credentials)

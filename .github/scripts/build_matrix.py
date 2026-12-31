@@ -40,10 +40,12 @@ def validate(groups: dict) -> None:
                     raise ValueError(f"Invalid or duplicate ABI: {abi!r}")
                 abis.add(abi)
             if group == "mobile":
-                android = target.endswith("-linux-android")
-                if not ((android and runner.startswith("ubuntu-") and set(packages) == {"*.apk"})
-                        or (target.endswith("-apple-ios") and runner.startswith("macos-")
-                            and set(packages) == {"*.ipa"} and not abi)):
+                if target.endswith("-linux-android"):
+                    arch = "arm64" if abi == "arm64-v8a" else abi
+                    if not runner.startswith("ubuntu-") or packages != {"*.apk": f"android-{arch}.apk"}:
+                        raise ValueError(f"Invalid Android build or release package: {target}")
+                elif not (target.endswith("-apple-ios") and runner.startswith("macos-")
+                          and set(packages) == {"*.ipa"} and not abi):
                     raise ValueError(f"Invalid mobile build: {target}")
             if group == "openharmony" and (not runner.startswith("ubuntu-") or set(packages) != {"*.hap"}):
                 raise ValueError(f"Invalid OpenHarmony build: {target}")

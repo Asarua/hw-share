@@ -94,8 +94,11 @@ jobs:
           pattern: hw-share-*
           path: artifacts
           merge-multiple: false
-      - name: Verify packages and generate SHA256SUMS.txt
+      - name: Verify packages, sign Android releases and generate SHA256SUMS.txt
         if: steps.plan.outputs.tag != ''
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: python3 .github/scripts/release.py stage
       - name: Create tag, upload assets and publish
         if: steps.plan.outputs.tag != ''

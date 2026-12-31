@@ -19,7 +19,11 @@
 
 ## 快速上手
 
-[GitHub Releases](https://github.com/Asarua/hw-share/releases) 提供 Windows 和 Linux 的 x64、ARM64 版本，以及 macOS 的 Intel 和 Apple 芯片版本。可用同一版本的 `SHA256SUMS.txt` 校验文件。Android（ARM64、x86、x86_64）和 iOS（ARM64）安装包供开发者签名后测试。
+从 [GitHub Releases](https://github.com/Asarua/hw-share/releases) 下载对应平台的安装包，用同一版本的 `SHA256SUMS.txt` 校验文件。Windows 和 Linux 提供 x64、ARM64 版本，macOS 提供 Intel 和 Apple 芯片版本。iOS ARM64 的 IPA 仍需开发者签名后测试。
+
+**Android 手机优先下载以 `android-arm64.apk` 结尾的文件。** 从 v0.2.3 起，Release 中的 APK 已签名，可直接安装。使用 x86 设备或模拟器时，根据架构选择 `android-x86.apk`（32 位）或 `android-x86_64.apk`（64 位）。v0.2.2 发布的 APK 和从 Actions 下载的 APK 仍未签名。
+
+后续版本沿用同一签名，可覆盖更新。如果之前安装过自行签名的版本或调试版，遇到签名冲突，请先在旧版「偏好设置 → 收件箱」用「另存为」导出文件，确认备份可用后再决定是否卸载。详见[Android 签名与更新](docs/development.md#android-签名与更新)。
 
 当前源码构建的 macOS 应用使用 [Ad-Hoc 签名](https://v2.tauri.app/distribute/sign/macos/#ad-hoc-signing)保护应用包完整性，未经 Apple Developer ID 签名或公证，首次打开时仍可能被系统拦截。请核对下载来源和校验值，并参考 [Apple 的安全提示](https://support.apple.com/zh-cn/102445)。Windows 安装包未配置开发者签名。
 

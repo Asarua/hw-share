@@ -12,6 +12,7 @@
 | 前端包、Cargo 包和可执行文件 | `hw-share` |
 | Rust 库 | `hw_share_lib` |
 | Tauri 应用标识 | `com.asarua.hw-share` |
+| Android 应用 ID | `com.asarua.hw_share` |
 | OpenHarmony 包名 | `com.asarua.hw_share` |
 
 Tauri 事件名由 Rust 的 `TAURI_EVENT` 定义，生成的 TypeScript 绑定使用同一个值。应用显示名由 [Tauri 配置](../src-tauri/tauri.conf.json) 提供，用于界面、托盘、默认设备名和默认下载子目录。
@@ -89,7 +90,7 @@ pnpm run package
 
 1. 在仓库根目录运行 `pnpm run version:bump <新版本>`，例如 `pnpm run version:bump 0.1.3`。需要 Python 3.11 或更高版本。仅提供 `python3` 的系统可运行 `python3 -B .github/scripts/app_version.py 0.1.3`。省略版本号只做检查。[升版脚本](../.github/scripts/app_version.py) 仅接受更高的稳定版本，一次更新 [package.json](../package.json)、[Tauri 配置](../src-tauri/tauri.conf.json)、[Cargo.toml](../src-tauri/Cargo.toml)、[Cargo.lock](../src-tauri/Cargo.lock) 和 [OpenHarmony 应用版本](../src-openharmony/AppScope/app.json5)，并将 `versionCode` 加一。核对改动后一起提交并推送到 `main`，无需手动创建标签或 Release。
 2. 公共任务校验版本、依赖许可和构建清单，运行 Rust 工作空间、前端及发布测试，并各构建一次 Tauri 页面和 ArkWeb 页面。三个可复用工作流从同一次运行下载这些页面，随后完成原生编译和打包。六个桌面目标还会分别测试 Tauri 宿主。Android 生成 ARM64、x86、x86_64 的 APK，iOS 生成 ARM64 的 IPA。五个 [OpenHarmony 任务](openharmony.md#github-actions) 分别在 Ubuntu 24.04 上编译一个 ABI 的 HAP。15 个构建任务全部成功后，发布任务检查本次提交是否仍是 `main` 最新提交，以及版本是否已经发布。已经发布过的版本会保留原文件，普通推送仍可在 Actions 下载本轮构建。
-3. 发布时会读取已发布的最高稳定版本标签。若该版本已有 OpenHarmony 应用，新的 `versionCode` 必须更大。发布任务按平台及架构收集 21 个文件，生成 `SHA256SUMS.txt`，使用本次提交创建 `v<版本号>` 标签，上传完成后发布到 [GitHub Releases](https://github.com/Asarua/hw-share/releases)。仅发布任务有 `contents: write` 权限，使用 GitHub 自动提供的令牌，无需另存个人令牌。
+3. 发布时会读取已发布的最高稳定版本标签。若该版本已有 OpenHarmony 应用，新的 `versionCode` 必须更大。发布任务按平台及架构收集 21 个文件，完成[三个 Android APK 的签名和验签](#android-签名与更新)后，按最终文件生成 `SHA256SUMS.txt`。工作流使用本次提交创建 `v<版本号>` 标签，上传完成后发布到 [GitHub Releases](https://github.com/Asarua/hw-share/releases)。仅发布任务有 `contents: write` 权限，使用 GitHub 自动提供的令牌，无需另存个人令牌。
 
 Windows x64 和 ARM64 分别在 `windows-2022` 和 `windows-11-arm` 上原生构建，均生成 NSIS 安装程序和便携 ZIP。工作流校验 `hw-share.exe` 的 PE 架构。[Tauri 的 ARM64 版 NSIS 安装器](https://v2.tauri.app/distribute/windows-installer/#building-for-different-architectures) 自身仍是 x86 程序，安装的应用为原生 ARM64。
 
@@ -97,7 +98,7 @@ Linux x64 和 ARM64 分别在 `ubuntu-22.04` 和 `ubuntu-22.04-arm` 上[原生�
 
 macOS 的 Intel 和 Apple 芯片构建均通过 [Tauri 平台配置](../src-tauri/tauri.macos.conf.json)设置 `bundle.macOS.signingIdentity` 为 `"-"`，由 Tauri 在生成 DMG 前对完整应用包进行 [Ad-Hoc 签名](https://v2.tauri.app/distribute/sign/macos/#ad-hoc-signing)。上传前，工作流分别检查原始应用、解压 ZIP 和只读挂载 DMG 中的 `.app`，确认包含资源签名并通过 `codesign --verify --deep --strict`。该检查只验证签名完整性，无法证明开发者身份或保证通过 Gatekeeper。当前未配置 Developer ID 和 Apple 公证。
 
-若发布前已有同名草稿或孤立标签，任务会停止，避免覆盖。若上传中断，请先核对草稿、标签与目标提交，再决定是否重试原任务。Windows 安装包未配置开发者签名，移动端需要签名及相应平台权限后才能真机验证。Windows 便携包和 OpenHarmony HAP 复用 [Tauri 的打包配置](../src-tauri/tauri.conf.json) 中的许可文件清单。
+若发布前已有同名草稿或孤立标签，任务会停止，避免覆盖。若上传中断，请先核对草稿、标签与目标提交，再决定是否重试原任务。Windows 安装包未配置开发者签名。iOS IPA 和 OpenHarmony HAP 仍需开发者签名并配置平台权限后才能真机验证。Windows 便携包和 OpenHarmony HAP 复用 [Tauri 的打包配置](../src-tauri/tauri.conf.json) 中的许可文件清单。
 
 [构建清单](../config/build-targets.json) 统一记录运行器、Rust target、ABI、原生库架构及产物命名。[桌面](../.github/workflows/desktop.yml)、[移动](../.github/workflows/mobile.yml)和 [OpenHarmony](../.github/workflows/openharmony.yml) 分别使用清单生成的矩阵。本地 OpenHarmony 打包和发布校验也读取这份清单。增加架构时更新对应项和独立测试样例，并确认 SDK 与工具链可用。
 
@@ -208,13 +209,29 @@ pnpm tauri android build
 
 | Android ABI | Rust 目标 | Tauri `--target` | 发布文件后缀 |
 | --- | --- | --- | --- |
-| `arm64-v8a` | `aarch64-linux-android` | `aarch64` | `android-arm64-unsigned.apk` |
-| `x86` | `i686-linux-android` | `i686` | `android-x86-unsigned.apk` |
-| `x86_64` | `x86_64-linux-android` | `x86_64` | `android-x86_64-unsigned.apk` |
+| `arm64-v8a` | `aarch64-linux-android` | `aarch64` | `android-arm64.apk` |
+| `x86` | `i686-linux-android` | `i686` | `android-x86.apk` |
+| `x86_64` | `x86_64-linux-android` | `x86_64` | `android-x86_64.apk` |
 
 在本机检查多个 Android 架构时，每次执行 `cargo check` 只传一个 `--target`，等本次完成再检查下一项。多个目标共用 Cargo 缓存并行编译时，Tauri 文件插件可能同时创建同一份 Android API 目录。GitHub 工作流已将各架构分配给独立的运行器。
 
 检查生成的 `AndroidManifest.xml` 是否声明 `android.permission.INTERNET`。若生成项目的 `targetSdk` 为 37 或更高，按 [Android 局域网权限说明](https://developer.android.com/privacy-and-security/local-network-permission) 补充 `ACCESS_LOCAL_NETWORK` 声明和运行时授权，并验证拒绝和撤销权限时的行为。选择文档后，平台层负责读取系统授予的资源，不能把 `content://` 地址当作文件系统路径。
+
+#### Android 签名与更新
+
+从 v0.2.3 起，GitHub Releases 中的三个 APK 使用同一张固定证书签名。手机优先选择 ARM64。v0.2.2 的 Release 保留原来的未签名 APK。无论由 PR、手动运行还是推送触发，Actions 构建任务上传的 APK 均未签名。
+
+只有推送到 `main` 且需要发布新版本时，`release` 任务才会读取 GitHub Actions Secrets。构建任务不接收密钥。`ANDROID_KEYSTORE_BASE64` 保存经过 Base64 编码的 PKCS#12 密钥库，库中只有一个密钥别名 `hw-share`。`ANDROID_KEYSTORE_PASSWORD` 保存密钥库密码。请离线妥善备份密钥库和密码，勿提交到仓库或写入构建日志。
+
+可用 Android SDK Build Tools 的 `apksigner` 验签，例如检查 v0.2.3 的 ARM64 包。
+
+```sh
+apksigner verify --verbose --print-certs hw-share-0.2.3-android-arm64.apk
+```
+
+确认验签成功，再将输出中的签名证书 SHA-256 指纹与[签名脚本](../.github/scripts/android_signing.py)中固定的公开指纹核对。`SHA256SUMS.txt` 中的是每个下载文件的散列值，各架构和版本的文件散列值可以不同。
+
+覆盖更新需保持应用 ID 和签名证书一致。若已安装的调试版或自行签名版与发布包签名冲突，请先在旧版「偏好设置 → 收件箱」通过「另存为」导出所需文件，确认备份可用后再决定是否卸载。卸载会删除应用私有目录中的文件。自行构建和分发时，请使用自己的应用 ID、密钥库和证书指纹，勿复用本项目的发布身份。
 
 ### iOS
 

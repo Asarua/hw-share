@@ -28,6 +28,9 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual({k: len(v) for k, v in matrices.items()}, {"desktop": 6, "mobile": 4, "openharmony": 5})
         targets = [row["target"] for rows in matrices.values() for row in rows]
         self.assertCountEqual(targets, list(release.PACKAGES))
+        self.assertEqual(release.PACKAGES["aarch64-linux-android"], {"*.apk": "android-arm64.apk"})
+        self.assertEqual(release.PACKAGES["i686-linux-android"], {"*.apk": "android-x86.apk"})
+        self.assertEqual(release.PACKAGES["x86_64-linux-android"], {"*.apk": "android-x86_64.apk"})
         self.assertEqual(release.PACKAGES["aarch64-apple-ios"], {"*.ipa": "ios-arm64-unsigned.ipa"})
         self.assertEqual({row["abi"] for row in matrices["mobile"] if "abi" in row}, {"arm64-v8a", "x86", "x86_64"})
         self.assertEqual([row["abi"] for row in matrices["openharmony"] if row["nightly"]], ["riscv64", "loongarch64"])
@@ -36,6 +39,16 @@ class MatrixTests(unittest.TestCase):
         for row in matrices["openharmony"]:
             self.assertEqual(set(row), {"target", "runner", "abi", "nightly"})
             self.assertEqual(row["runner"], "ubuntu-24.04")
+
+    def test_android_architectures_cannot_be_swapped_even_when_unique(self):
+        for field in ("abi", "packages"):
+            with self.subTest(field=field):
+                targets = deepcopy(release.BUILDS)
+                rows = {row["target"]: row for row in targets["mobile"]}
+                arm, x86 = rows["aarch64-linux-android"], rows["i686-linux-android"]
+                arm[field], x86[field] = x86[field], arm[field]
+                with self.assertRaises(ValueError):
+                    build_matrix.validate(targets)
 
     def test_invalid_tokens_paths_and_collisions_are_rejected(self):
         for group, fields in [
@@ -48,6 +61,8 @@ class MatrixTests(unittest.TestCase):
             ("mobile", {"abi": "x86"}),
             ("mobile", {"runner": "macos-15"}),
             ("mobile", {"packages": {"*.ipa": "android.ipa"}}),
+            ("mobile", {"packages": {"*.apk": "android-arm64-unsigned.apk"}}),
+            ("mobile", {"packages": {"*-signed.apk": "android-arm64.apk"}}),
             ("openharmony", {"nightly": "nightly"}),
             ("openharmony", {"abi": "../file"}),
             ("openharmony", {"bits": 16}),
