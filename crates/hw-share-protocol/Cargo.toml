@@ -1,0 +1,26 @@
+[package]
+name = "hw-share-protocol"
+version = "0.1.0"
+description = "Shared StarRiver LAN transport for HW Share"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[dependencies]
+hw-share-contracts = { path = "../hw-share-contracts" }
+serde_json = "1"
+tempfile = "3"
+base64 = "0.23"
+anyhow = "1"
+aes-gcm = "0.10"
+chacha20poly1305 = "0.10"
+rand = "0.8"
+rsa = "0.9"
+sha2 = "0.10"
+sha1 = "0.10"
+hmac = "0.12"
+hex = "0.4"
+if-addrs = "0.14"
+
+[dev-dependencies]
+hw-share-platform = { path = "../hw-share-platform" }

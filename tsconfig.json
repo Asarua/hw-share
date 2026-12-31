@@ -9,6 +9,7 @@
     "jsx": "react-jsx",
     "module": "ESNext",
     "moduleResolution": "Bundler",
+    "paths": { "@hw-share/host": ["./src/platform/tauri.ts"] },
     "strict": true,
     "isolatedModules": true,
     "allowSyntheticDefaultImports": true,

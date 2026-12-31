@@ -1,0 +1,51 @@
+@media (prefers-color-scheme: dark) {
+  .desktop {
+    color-scheme: dark;
+    --ink: #eaf2ff;
+    --blue: #83b5ff;
+    --muted: #a3b7d3;
+    --glass: #1b2b42ed;
+    --edge: #324158;
+    --line: #b5d3ff24;
+    --tint: #223e64;
+    --green: #65d3bb;
+    --ring: #80b6ff3d;
+    --panel-shadow: 0 12px 40px #020a1b2e;
+    background:
+      radial-gradient(ellipse 52% 79% at 28% 45%, #173964 0%, transparent 84%),
+      radial-gradient(ellipse 40% 65% at 0% 100%, #10374499, transparent),
+      radial-gradient(ellipse 42% 72% at 100% 90%, #292751, transparent),
+      #101a2b;
+  }
+  .desktop .offer-content { background: #1b2b42 }
+  .desktop .offer::backdrop { background: #050c1c91 }
+  .desktop .orbits::before { background: radial-gradient(closest-side, #458df348, transparent) }
+  .desktop .orbits i:nth-child(1) { border-color: #a3ccff55; background: #ffffff07 }
+  .desktop .orbits i:nth-child(2) { border-color: #b3d3ff45 }
+  .desktop .orbits.pulsing::after { border-color: #659df647 }
+  .desktop .titlebar nav button:hover, .desktop .icon-btn:hover, .desktop .desk-foot button:hover {
+    background: #b5d3ff19;
+  }
+  .desktop .desk-foot button, .desktop .activity, .desktop .unavailable { color: var(--muted) }
+  .desktop .titlebar nav button[aria-current], .desktop .send:disabled { background: #2b4364 }
+  .desktop .send:disabled { color: #a0b4d0 }
+  .desktop .drop-zone { background: #16263e; border-color: #43618b }
+  .desktop .drop-zone:hover { background: #1e3657; border-color: var(--blue) }
+  .desktop .pick-label, .desktop .subtle, .desktop input {
+    background: #253b58; border-color: #415779;
+  }
+  .desktop .count, .desktop .offer .package, .desktop .pref-info {
+    background: var(--tint); color: #9dc7ff;
+  }
+  .desktop .device-icon.phone, .desktop .mint { color: #68ddc6; background-color: #144142 }
+  .desktop .device-icon.tablet, .desktop .purple { color: #c7b2ff; background-color: #3c3561 }
+  .desktop .amber { color: #ffd285; background: #513c29 }
+  .desktop .neutral { color: #bbd2ee; background: #2a415c }
+  .desktop .radar .device[aria-pressed=true] .device-icon { color: white }
+  .desktop .danger, .desktop .error-detail { color: #ff9bac }
+  .desktop .assurance svg { color: var(--green) }
+  .desktop .file-row, .desktop .records li { border-color: var(--edge) }
+  .desktop .drop-cover { background: #101e34eb }
+  .desktop .toggle::before { background: #526580 }
+  .desktop .toggle[aria-checked=true]::before { background: #327bff }
+}

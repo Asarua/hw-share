@@ -4,8 +4,14 @@
 /out/
 /coverage/
 /.vite/
+/target/
 /src-tauri/target/
 /src-tauri/gen/schemas/
+
+# Extra files emitted by tauri icon outside the configured bundle targets
+/src-tauri/icons/Square*Logo.png
+/src-tauri/icons/StoreLogo.png
+/src-tauri/icons/64x64.png
 
 # Native build caches and local SDK locations
 .gradle/

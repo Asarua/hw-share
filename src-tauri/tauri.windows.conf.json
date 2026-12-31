@@ -6,6 +6,7 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
+        "installerHooks": "nsis/explorer.nsh",
         "languages": [
           "SimpChinese",
           "English"

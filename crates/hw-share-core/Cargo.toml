@@ -1,0 +1,13 @@
+[package]
+name = "hw-share-core"
+version = "0.1.0"
+description = "HW Share transfer policy and session state"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[dependencies]
+hw-share-contracts = { path = "../hw-share-contracts" }
+
+[dev-dependencies]
+serde_json = "1"

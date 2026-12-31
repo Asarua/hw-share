@@ -4,16 +4,16 @@ HW Share — License scope
 本项目沿用 ahuaiab/fenxiang 的分模块许可。
 
 1. 除下述受限模块及另有许可的第三方内容外，项目代码和文档适用下方 MIT 许可。
-2. src-tauri/src/lan/ 是原 StarRiver 协议模块的 Rust 移植，沿用上游非商业限制。
+2. crates/hw-share-protocol/src/lan/ 是原 StarRiver 协议模块的 Rust 移植，沿用上游非商业限制。
    包含该模块的桌面版与移动版仅限个人学习与开源非商业用途使用和分发。
 3. 商用前需移除或独立替换受限模块，或取得相关权利人的商业授权。
    其他第三方内容继续适用各自许可。
 
 The MIT grant below applies to project code and documentation except for
-src-tauri/src/lan/ and third-party material under separate terms.
+crates/hw-share-protocol/src/lan/ and third-party material under separate terms.
 The noncommercial notice from the original project applies to all builds
 containing the StarRiver port. The historical path in that notice refers
-to the upstream implementation, now ported to src-tauri/src/lan/.
+to the upstream implementation, now ported to crates/hw-share-protocol/src/lan/.
 
 Upstream project: https://github.com/ahuaiab/fenxiang
 Original license and notice: LICENSES/Fenxiang-LICENSE.txt

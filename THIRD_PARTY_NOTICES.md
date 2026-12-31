@@ -18,7 +18,7 @@ Copyright (c) 2026 Fenxiang Contributors
 
 Required Notice: Copyright (c) 2026 LCH (https://github.com/SoulLinkIly/HiShare)
 
-上游将 HiShare 列为局域网高速传输协议参考。原 StarRiver 模块在本项目中的对应目录为 [src-tauri/src/lan/](src-tauri/src/lan/)，包含设备发现、会话、协议编解码与 DFile 文件收发。
+上游将 HiShare 列为局域网高速传输协议参考。原 StarRiver 模块在本项目中的对应目录为 [crates/hw-share-protocol/src/lan/](crates/hw-share-protocol/src/lan/)，包含设备发现、会话、协议编解码与 DFile 文件收发。
 
 - 许可证为 [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0)。[随附原文](LICENSES/HiShare-LICENSE.md) 保留了原作者指定的署名。
 - 所有包含上述模块的版本沿用原许可限制。仅关闭界面开关不等于移除模块。
@@ -46,6 +46,8 @@ Required Notice: Copyright (c) 2026 LCH (https://github.com/SoulLinkIly/HiShare)
 | 组件 | 主要用途 | 上游许可 |
 | --- | --- | --- |
 | [Tauri 2](https://github.com/tauri-apps/tauri) 与 [官方插件](https://github.com/tauri-apps/plugins-workspace) | 桌面运行时、窗口、托盘、对话框、打开目录、单实例与登录启动 | MIT 或 Apache-2.0 |
+| [Tauri Specta](https://github.com/specta-rs/tauri-specta) | 从 Rust 命令和事件生成 TypeScript 绑定及事件辅助函数 | [MIT](LICENSES/tauri-specta-LICENSE.txt) |
+| [ohos-rs](https://github.com/ohos-rs/ohos-rs) | OpenHarmony 的 Rust N-API 绑定与导出宏 | [MIT](LICENSES/ohos-rs-LICENSE.txt) |
 | [auto-launch](https://github.com/zzzgydi/auto-launch) | 仅为当前 Windows 用户启用登录启动 | MIT |
 | [windows-registry](https://github.com/microsoft/windows-rs) | 移除当前 Windows 用户的登录启动项 | MIT 或 Apache-2.0 |
 | [React、React DOM、Scheduler](https://github.com/facebook/react) | 前端界面与调度 | MIT |
@@ -55,7 +57,7 @@ Required Notice: Copyright (c) 2026 LCH (https://github.com/SoulLinkIly/HiShare)
 | [if-addrs](https://crates.io/crates/if-addrs) 与 [rand](https://crates.io/crates/rand) | 枚举网络接口、随机标识 | 按各 crate 的许可 |
 | [jni](https://crates.io/crates/jni) | Android 文档显示名称 | MIT 或 Apache-2.0 |
 
-依赖版本以 [pnpm-lock.yaml](pnpm-lock.yaml) 和 [Cargo.lock](src-tauri/Cargo.lock) 为准。上表仅列主要组件。Windows x64 构建的[依赖许可汇编](LICENSES/desktop-dependencies.txt)保留了相应许可原文，包含 Lucide 和 Feather 的署名。其他平台的间接依赖会随构建目标而变化。
+依赖版本以 [pnpm-lock.yaml](pnpm-lock.yaml)、[共享核心与 OpenHarmony 锁文件](Cargo.lock) 和 [Tauri 锁文件](src-tauri/Cargo.lock) 为准。上表仅列主要组件。Windows x64 构建的[依赖许可汇编](LICENSES/desktop-dependencies.txt)保留了相应许可原文，包含 Lucide 和 Feather 的署名。其他平台的间接依赖会随构建目标而变化。
 
 未修改的 Rust 依赖可从 [crates.io](https://crates.io/) 按包名和锁定版本取得源码。采用 MPL-2.0 的组件可按对应版本从下列项目页下载。
 

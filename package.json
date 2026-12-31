@@ -1,16 +1,26 @@
 {
   "name": "hw-share",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "packageManager": "pnpm@12.31.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "version:bump": "python -B .github/scripts/app_version.py",
     "build": "tsc --noEmit && vite build",
-    "check": "tsc --noEmit && vitest run",
+    "check": "tsc --noEmit -p tests && pnpm run oh:typecheck && vitest run",
+    "contracts:generate": "node scripts/contracts.mjs",
+    "contracts:check": "node scripts/contracts.mjs --check",
     "tauri": "tauri",
     "desktop": "tauri dev",
-    "package": "tauri build"
+    "package": "tauri build",
+    "oh:types": "node scripts/openharmony.mjs types",
+    "oh:types:check": "node scripts/openharmony.mjs types:check",
+    "oh:typecheck": "tsc --noEmit -p tsconfig.openharmony.json",
+    "oh:web": "pnpm run oh:typecheck && vite build --mode openharmony",
+    "oh:check": "pnpm run oh:web && node scripts/openharmony.mjs check",
+    "oh:prepare": "pnpm run oh:web && node scripts/openharmony.mjs prepare",
+    "oh:build": "pnpm run oh:web && node scripts/openharmony.mjs build"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
@@ -23,6 +33,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^5",
+    "jsdom": "^28.1.0",
     "typescript": "~5.9.3",
     "vite": "^7",
     "vitest": "^4"

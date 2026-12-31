@@ -1,0 +1,114 @@
+{
+  "desktop": [
+    {
+      "runner": "windows-2022",
+      "target": "x86_64-pc-windows-msvc",
+      "packages": {"*-setup.exe": "windows-x64-setup.exe", "hw-share-windows-portable.zip": "windows-x64-portable.zip"}
+    },
+    {
+      "runner": "windows-11-arm",
+      "target": "aarch64-pc-windows-msvc",
+      "packages": {"*-setup.exe": "windows-arm64-setup.exe", "hw-share-windows-portable.zip": "windows-arm64-portable.zip"}
+    },
+    {
+      "runner": "ubuntu-22.04",
+      "target": "x86_64-unknown-linux-gnu",
+      "packages": {"*.deb": "linux-x64.deb", "*.AppImage": "linux-x64.AppImage"}
+    },
+    {
+      "runner": "ubuntu-22.04-arm",
+      "target": "aarch64-unknown-linux-gnu",
+      "packages": {"*.deb": "linux-arm64.deb", "*.AppImage": "linux-arm64.AppImage"}
+    },
+    {
+      "runner": "macos-15-intel",
+      "target": "x86_64-apple-darwin",
+      "packages": {"*.dmg": "macos-x64.dmg", "hw-share-macos.zip": "macos-x64.zip"}
+    },
+    {
+      "runner": "macos-15",
+      "target": "aarch64-apple-darwin",
+      "packages": {"*.dmg": "macos-arm64.dmg", "hw-share-macos.zip": "macos-arm64.zip"}
+    }
+  ],
+  "mobile": [
+    {
+      "runner": "ubuntu-24.04",
+      "target": "aarch64-linux-android",
+      "abi": "arm64-v8a",
+      "packages": {"*.apk": "android-arm64-unsigned.apk"}
+    },
+    {
+      "runner": "ubuntu-24.04",
+      "target": "i686-linux-android",
+      "abi": "x86",
+      "packages": {"*.apk": "android-x86-unsigned.apk"}
+    },
+    {
+      "runner": "ubuntu-24.04",
+      "target": "x86_64-linux-android",
+      "abi": "x86_64",
+      "packages": {"*.apk": "android-x86_64-unsigned.apk"}
+    },
+    {
+      "runner": "macos-15",
+      "target": "aarch64-apple-ios",
+      "packages": {"*.ipa": "ios-arm64-unsigned.ipa"}
+    }
+  ],
+  "openharmony": [
+    {
+      "runner": "ubuntu-24.04",
+      "target": "aarch64-unknown-linux-ohos",
+      "abi": "arm64-v8a",
+      "triple": "aarch64-linux-ohos",
+      "bits": 64,
+      "machine": 183,
+      "packages": {"*.hap": "openharmony-arm64-v8a-unsigned.hap"}
+    },
+    {
+      "runner": "ubuntu-24.04",
+      "target": "armv7-unknown-linux-ohos",
+      "abi": "armeabi-v7a",
+      "triple": "arm-linux-ohos",
+      "bits": 32,
+      "machine": 40,
+      "args": ["-march=armv7a"],
+      "flags": {"mask": 1536, "value": 512, "name": "soft-float"},
+      "packages": {"*.hap": "openharmony-armeabi-v7a-unsigned.hap"}
+    },
+    {
+      "runner": "ubuntu-24.04",
+      "target": "x86_64-unknown-linux-ohos",
+      "abi": "x86_64",
+      "triple": "x86_64-linux-ohos",
+      "bits": 64,
+      "machine": 62,
+      "packages": {"*.hap": "openharmony-x86_64-unsigned.hap"}
+    },
+    {
+      "runner": "ubuntu-24.04",
+      "target": "riscv64-unknown-linux-ohos",
+      "abi": "riscv64",
+      "triple": "riscv64-linux-ohos",
+      "bits": 64,
+      "machine": 243,
+      "args": ["-march=rv64gc", "-mabi=lp64d"],
+      "nightly": "nightly-2026-12-31",
+      "flags": {"mask": 6, "value": 4, "name": "LP64D"},
+      "packages": {"*.hap": "openharmony-riscv64-unsigned.hap"}
+    },
+    {
+      "runner": "ubuntu-24.04",
+      "target": "loongarch64-unknown-linux-ohos",
+      "abi": "loongarch64",
+      "triple": "loongarch64-linux-ohos",
+      "bits": 64,
+      "machine": 258,
+      "args": ["-march=loongarch64", "-mabi=lp64d", "-Wl,-z,max-page-size=16384"],
+      "nightly": "nightly-2026-12-31",
+      "flags": {"mask": 7, "value": 3, "name": "LP64D"},
+      "packages": {"*.hap": "openharmony-loongarch64-unsigned.hap"}
+    }
+  ]
+}

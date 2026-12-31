@@ -1,0 +1,87 @@
+/* The native mobile layout uses safe areas, including on landscape tablets. */
+.native-mobile {
+  --gutter: clamp(14px, 4.5vw, 26px);
+  --pad: clamp(16px, 4.5vw, 22px);
+  --gap: 14px;
+  --bar: calc(64px + var(--bottom));
+}
+.native-mobile { padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px) }
+:where(.native-mobile) .compact-only { display: inline-block }
+:where(.native-mobile) .rail {
+  display: flex; background: white;
+  position: fixed; inset: auto 0 0;
+  z-index: 5; height: var(--bar);
+  border-right: none; border-top: 1px solid var(--edge);
+  box-shadow: 0 -2px 11px #213e7b06;
+  padding: 0 env(safe-area-inset-right, 0px) var(--bottom) env(safe-area-inset-left, 0px);
+}
+:where(.native-mobile) nav {
+  display: flex; align-items: stretch;
+  margin: 0 auto; height: 100%; width: 100%; max-width: 600px; gap: 0;
+}
+:where(.native-mobile) nav button { flex-direction: column; flex: 1; min-height: 46px; gap: 5px; justify-content: center; padding: 0; font-size: 11.5px }
+:where(.native-mobile) nav svg { width: 21px; height: 21px }
+:where(.native-mobile) main {
+  max-width: 680px;
+  padding-top: calc(20px + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(var(--bar) + 20px);
+}
+:where(.native-mobile) h1 { font-size: 21px; gap: 8px }
+:where(.native-mobile) h1 img { width: 27px; height: 27px }
+:where(.native-mobile) h2 { font-size: 16px; gap: 8px }
+:where(.native-mobile) h3 { font-size: 17px }
+:where(.native-mobile) .page-head { margin-bottom: 3px }
+:where(.native-mobile) .local-name { display: block; padding-top: 5px; font-size: 12px; color: var(--muted) }
+:where(.native-mobile) .service { font-size: 12px; gap: 5px }
+:where(.native-mobile) .workspace {
+  height: auto; min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+:where(.native-mobile) .panel { border-radius: 17px }
+:where(.native-mobile) .panel-head { min-height: 30px; margin-bottom: 11px }
+:where(.native-mobile) .discovery { gap: 6px; padding-bottom: 15px }
+:where(.native-mobile) .nearby-art { width: min(63%, 185px); max-height: 115px }
+:where(.native-mobile) .discovery-copy p { margin-top: 5px; font-size: 12px; max-width: none }
+:where(.native-mobile) .start { margin-top: 13px }
+:where(.native-mobile) .assurance { padding-top: 12px }
+:where(.native-mobile) .drop-zone {
+  justify-content: flex-start; flex-direction: row;
+  padding: 13px; gap: 12px; min-height: 82px; flex: none;
+}
+:where(.native-mobile) .folder-art { width: 61px }
+:where(.native-mobile) .drop-copy { text-align: left; gap: 3px }
+:where(.native-mobile) .drop-copy strong { font-size: 15px }
+:where(.native-mobile) .drop-copy small { font-size: 12px }
+:where(.native-mobile) .drop-zone > .compact-only { margin-left: auto; height: 17px; width: 17px; color: var(--muted) }
+:where(.native-mobile) .send-bar { padding-top: 17px }
+:where(.native-mobile) .recipient { margin-bottom: 10px }
+:where(.native-mobile) .scroll-list { flex: auto; min-height: 0; max-height: min(370px, 44vh); overscroll-behavior-y: contain }
+:where(.native-mobile) .devices { margin-bottom: 11px }
+:where(.native-mobile) .has-choice .device[aria-pressed="false"], :where(.native-mobile) .workspace.sending .nearby { display: none }
+:where(.native-mobile) .files { max-height: clamp(126px, calc(100dvh - 521px - var(--bottom) - env(safe-area-inset-top, 0px)), 310px) }
+:where(.native-mobile) .device { padding: 10px }
+:where(.native-mobile) .btn { min-height: 43px }
+:where(.native-mobile) .icon-btn { width: 37px; height: 37px }
+:where(.native-mobile) .link { min-height: 37px }
+:where(.native-mobile) .pref { padding-block: 20px }
+:where(.native-mobile) .pref input { font-size: 16px }
+:where(.native-mobile) .pref .btn { min-width: 69px; padding-inline: 15px }
+:where(.native-mobile) .unavailable { padding: 10px 13px; gap: 8px; font-size: 12px }
+:where(.native-mobile) .offer {
+  position: fixed; margin: auto 0 0; inset: auto 0 0;
+  width: 100%; border-radius: 23px 23px 0 0;
+}
+:where(.native-mobile) .offer-content { margin-inline: auto; max-width: 480px; padding: 24px 23px calc(22px + var(--bottom)) }
+:where(.native-mobile) .toast { bottom: calc(var(--bar) + 11px) }
+@media (max-width: 365px) {
+  :where(.native-mobile) .page-head h1 { font-size: 18px }
+  :where(.native-mobile) h2 { gap: 5px; font-size: 15px }
+  :where(.native-mobile) .panel-head .actions { gap: 5px }
+  :where(.native-mobile) .drop-zone { padding-inline: 10px; gap: 7px }
+  :where(.native-mobile) .folder-art { width: 49px }
+  :where(.native-mobile) .device-icon { width: 36px; height: 36px }
+}
+@media (min-width: 520px) and (max-width: 810px) {
+  :where(.native-mobile) .discovery { flex-direction: row; gap: 20px; text-align: left }
+  :where(.native-mobile) .nearby-art { width: 34% }
+}

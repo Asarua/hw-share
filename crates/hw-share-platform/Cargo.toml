@@ -1,0 +1,17 @@
+[package]
+name = "hw-share-platform"
+version = "0.1.0"
+description = "Native capabilities, preferences and application commands for HW Share"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[dependencies]
+hw-share-contracts = { path = "../hw-share-contracts" }
+hw-share-core = { path = "../hw-share-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+sha2 = "0.10"
+rand = "0.8"
+hex = "0.4"

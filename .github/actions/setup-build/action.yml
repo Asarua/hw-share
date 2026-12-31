@@ -1,0 +1,39 @@
+name: Prepare HW Share build
+description: Set up Node and Rust, install the Tauri toolchain when needed, and restore the checked UI
+inputs:
+  frontend:
+    description: Set to web or openharmony in packaging jobs. Leave empty to build both in the checks job.
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 22
+    # The native HAP packager uses only the Node standard library.
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      if: inputs.frontend != 'openharmony'
+      with:
+        cache: true
+    - if: inputs.frontend != 'openharmony'
+      shell: bash
+      run: pnpm install --frozen-lockfile
+
+    - name: Select stable Rust
+      shell: bash
+      run: |
+        rustup toolchain install stable --profile minimal --no-self-update
+        rustup default stable
+
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      if: inputs.frontend != ''
+      with:
+        name: shared-frontends
+        path: dist
+    - name: Verify the selected frontend
+      if: inputs.frontend != ''
+      shell: bash
+      env:
+        FRONTEND: ${{ inputs.frontend }}
+      run: test -s "dist/$FRONTEND/index.html"

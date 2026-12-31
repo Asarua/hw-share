@@ -18,7 +18,7 @@ pub(super) struct Names {
 impl Names {
     pub(super) fn connect(app: &AppHandle) -> Option<Self> {
         let (tx, rx) = mpsc::channel();
-        app.get_webview_window("main")?
+        app.get_webview_window(crate::platform::MAIN_WINDOW)?
             .with_webview(move |view| {
                 view.jni_handle().exec(move |env, activity, _| {
                     let info = env.with_local_frame(8, |env| -> Result<Self> {

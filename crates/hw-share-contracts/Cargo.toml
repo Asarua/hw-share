@@ -1,0 +1,23 @@
+[package]
+name = "hw-share-contracts"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[features]
+schema = ["dep:schemars"]
+typescript = ["dep:specta", "dep:specta-typescript"]
+
+[dependencies]
+specta-typescript = { version = "=0.0.16", optional = true }
+specta = { version = "=2.0.0-rc.29", features = ["derive"], optional = true }
+serde = { version = "1", features = ["derive"] }
+schemars = { version = "0.8.22", optional = true }
+
+[dev-dependencies]
+serde_json = "1"
+
+[[example]]
+name = "schema"
+required-features = ["schema"]

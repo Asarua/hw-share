@@ -1,0 +1,65 @@
+name: OpenHarmony packages
+
+on:
+  workflow_call:
+    inputs:
+      targets:
+        description: Validated matrix from config/build-targets.json
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(inputs.targets) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-build
+        with:
+          frontend: openharmony
+
+      - name: Install Rust for the selected ABI
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          OHOS_RUST_NIGHTLY: ${{ matrix.nightly }}
+        run: |
+          if [[ -n "$OHOS_RUST_NIGHTLY" ]]; then
+            rustup toolchain install "$OHOS_RUST_NIGHTLY" --profile minimal --component rust-src --no-self-update
+          else
+            rustup target add "$TARGET"
+          fi
+
+      - name: Cache OpenHarmony SDK and tool archives
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/oh-downloads
+          key: ohos-linux-api12-${{ hashFiles('.github/scripts/setup_openharmony.py') }}
+      - name: Cache SpacemiT RV64 SDK archive
+        if: matrix.abi == 'riscv64'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/oh-riscv
+          key: ohos-spacemit-linux-api12-${{ hashFiles('.github/scripts/setup_openharmony.py') }}
+
+      - name: Verify and install the OpenHarmony API 12 build tools
+        run: python3 -B .github/scripts/setup_openharmony.py ${{ matrix.abi == 'riscv64' && '--riscv64' || '' }}
+      - name: Build and verify a single-ABI HAP
+        env:
+          ABI: ${{ matrix.abi }}
+        run: node scripts/openharmony.mjs build "$ABI"
+      - name: Upload unsigned OpenHarmony package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hw-share-${{ matrix.target }}
+          path: out/openharmony/HW-Share_*_${{ matrix.abi }}-unsigned.hap
+          if-no-files-found: error

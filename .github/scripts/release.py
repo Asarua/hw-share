@@ -4,46 +4,18 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
-import tomllib
 import zipfile
 
-# Each target has its own directory. Different architectures can use identical build filenames.
-PACKAGES = {
-    "x86_64-pc-windows-msvc": {
-        "*-setup.exe": "windows-x64-setup.exe",
-        "hw-share-windows-portable.zip": "windows-x64-portable.zip",
-    },
-    "aarch64-pc-windows-msvc": {
-        "*-setup.exe": "windows-arm64-setup.exe",
-        "hw-share-windows-portable.zip": "windows-arm64-portable.zip",
-    },
-    "x86_64-unknown-linux-gnu": {"*.deb": "linux-x64.deb", "*.AppImage": "linux-x64.AppImage"},
-    "aarch64-unknown-linux-gnu": {"*.deb": "linux-arm64.deb", "*.AppImage": "linux-arm64.AppImage"},
-    "x86_64-apple-darwin": {"*.dmg": "macos-x64.dmg", "hw-share-macos.zip": "macos-x64.zip"},
-    "aarch64-apple-darwin": {"*.dmg": "macos-arm64.dmg", "hw-share-macos.zip": "macos-arm64.zip"},
-    "aarch64-linux-android": {"*.apk": "android-arm64-unsigned.apk"},
-    "i686-linux-android": {"*.apk": "android-x86-unsigned.apk"},
-    "x86_64-linux-android": {"*.apk": "android-x86_64-unsigned.apk"},
-    "aarch64-apple-ios": {"*.ipa": "ios-arm64-unsigned.ipa"},
-}
+import app_version
+from build_matrix import check_openharmony, load_targets
 
+ROOT = Path(__file__).resolve().parents[2]
 
-def version(root: Path) -> str:
-    tauri = root / "src-tauri"
-    app = json.loads((root / "package.json").read_text(encoding="utf-8"))
-    config = json.loads((tauri / "tauri.conf.json").read_text(encoding="utf-8"))
-    cargo = tomllib.loads((tauri / "Cargo.toml").read_text(encoding="utf-8"))["package"]
-    lock = tomllib.loads((tauri / "Cargo.lock").read_text(encoding="utf-8"))
-    locked = [p["version"] for p in lock["package"] if p["name"] == cargo["name"]]
-    value = config["version"]
-    if not (app["version"] == cargo["version"] == value and locked == [value]):
-        raise ValueError("Version mismatch in package.json, tauri.conf.json, Cargo.toml or Cargo.lock")
-    if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", value):
-        raise ValueError("Expected a stable release version, e.g. 0.1.0")
-    return value
+BUILDS = load_targets()
+OPENHARMONY = {row["target"]: row for row in BUILDS["openharmony"]}
+PACKAGES = {row["target"]: row["packages"] for rows in BUILDS.values() for row in rows}
 
 
 def api(endpoint: str, query: str) -> list[str]:
@@ -54,7 +26,7 @@ def api(endpoint: str, query: str) -> list[str]:
     ).splitlines()
 
 
-def should_publish(tag: str, sha: str) -> bool:
+def should_publish(tag: str, sha: str, app: dict) -> bool:
     if api("git/ref/heads/main", ".object.sha") != [sha]:
         print("A newer commit is on main. Skipping this build.")
         return False
@@ -67,14 +39,33 @@ def should_publish(tag: str, sha: str) -> bool:
     refs = api(f"git/matching-refs/tags/{tag}", ".[].ref")
     if f"refs/tags/{tag}" in refs:
         raise RuntimeError(f"{tag} already exists without a release. Refusing to reuse it.")
+    published = [row.split("\t", 1)[0] for row in releases if row.endswith("\tfalse")]
+    stable = [item for item in published if item.startswith("v") and app_version.STABLE.fullmatch(item[1:])]
+    if stable:
+        app_version.check_previous(app, max(stable, key=lambda v: app_version.semver(v[1:])))
     return True
 
 
-def stage(artifacts: Path, output: Path, value: str) -> None:
+def verify_hap(archive: zipfile.ZipFile, target: str, app: dict) -> None:
+    files = archive.namelist()
+    abi = OPENHARMONY[target]["abi"]
+    library = f"libs/{abi}/libhwshare.so"
+    if library not in files or "module.json" not in files:
+        raise ValueError(f"Missing native library or manifest for {abi}")
+    with archive.open(library) as source:
+        payload = {"abi": abi, "files": files, "app": json.loads(archive.read("module.json"))["app"],
+                   "expected": app, "header": source.read(64).hex()}
+    check_openharmony(payload)
+
+
+def stage(artifacts: Path, output: Path, app: dict) -> None:
+    value = app["versionName"]
     output.mkdir()  # Never include leftovers from a previous run.
     checksums = []
     for target, patterns in PACKAGES.items():
         folder = artifacts / f"hw-share-{target}"
+        if folder.is_symlink() or not folder.resolve().is_relative_to(artifacts.resolve()):
+            raise ValueError(f"Invalid artifact directory: {folder}")
         for pattern, suffix in patterns.items():
             items = list(folder.rglob(pattern))
             if len(items) != 1 or not items[0].is_file() or not items[0].stat().st_size:
@@ -82,10 +73,12 @@ def stage(artifacts: Path, output: Path, value: str) -> None:
             src = items[0]
             if src.is_symlink() or not src.resolve().is_relative_to(folder.resolve()):
                 raise ValueError(f"Invalid artifact path: {src}")
-            if src.suffix in {".apk", ".ipa", ".zip"}:
+            if src.suffix.lower() in {".apk", ".ipa", ".zip", ".hap"}:
                 with zipfile.ZipFile(src) as archive:
                     if not archive.namelist() or archive.testzip() is not None:
                         raise ValueError(f"Damaged or empty archive: {src}")
+                    if target in OPENHARMONY:
+                        verify_hap(archive, target, app)
             dest = output / f"hw-share-{value}-{suffix}"
             shutil.copyfile(src, dest)
             with dest.open("rb") as asset:
@@ -98,11 +91,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["plan", "stage"])
     command = parser.parse_args().command
-    current = version(Path.cwd())
+    app = app_version.validate(app_version.read_files(ROOT))
     if command == "plan":
-        tag = f"v{current}"
-        if should_publish(tag, os.environ["GITHUB_SHA"]):
+        tag = "v" + app["versionName"]
+        if should_publish(tag, os.environ["GITHUB_SHA"], app):
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as outputs:
                 print(f"tag={tag}", file=outputs)
     else:
-        stage(Path("artifacts"), Path("release"), current)
+        stage(Path("artifacts"), Path("release"), app)

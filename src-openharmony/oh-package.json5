@@ -1,0 +1,7 @@
+{
+  "modelVersion": "5.0.0",
+  "name": "hw-share",
+  "version": "1.0.0",
+  "description": "HW Share for OpenHarmony",
+  "dependencies": {}
+}

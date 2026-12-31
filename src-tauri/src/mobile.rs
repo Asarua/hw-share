@@ -1,14 +1,10 @@
 //! Mobile picker grants live only while the OS permits access. Snapshot each
 //! document into app-private cache before handing a grant to the shared core.
-use crate::model::{FileGrant, Res};
+use hw_share_contracts::{check_file_count, valid_file_name, FileGrant, Res};
+use hw_share_platform::files::cache_file;
 use std::{
-    fs,
-    io::{self, Read},
-    path::Path,
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc,
-    },
+    fs, io,
+    sync::atomic::{AtomicU64, Ordering},
 };
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt, FilePath};
@@ -55,28 +51,8 @@ fn display_name(file: &FilePath, provider_name: Option<String>, id: u64) -> Stri
         let path = file.clone().into_path().ok()?;
         Some(path.file_name()?.to_str()?.to_owned())
     });
-    name.filter(|s| {
-        !matches!(s.trim(), "" | "." | "..")
-            && s.len() <= 255
-            && !s.contains(['/', '\\'])
-            && !s.chars().any(char::is_control)
-    })
-    .unwrap_or_else(|| format!("文件-{id}"))
-}
-
-fn cache_file(mut source: impl Read, dir: &Path, name: String, id: u64) -> Res<FileGrant> {
-    let mut temp = tempfile::NamedTempFile::new_in(dir).map_err(|_| "无法创建文件缓存。")?;
-    let size = io::copy(&mut source, temp.as_file_mut())
-        .map_err(|_| "无法导入文件，请检查读取权限和剩余空间。")?;
-    let lease = temp.into_temp_path();
-    let resource = lease.to_str().ok_or("缓存目录名无效。")?.to_owned();
-    Ok(FileGrant {
-        id: id.to_string(),
-        name,
-        size,
-        resource,
-        _lease: Some(Arc::new(lease)),
-    })
+    name.filter(|s| valid_file_name(s))
+        .unwrap_or_else(|| format!("文件-{id}"))
 }
 
 pub fn pick(app: &AppHandle) -> Res<Vec<FileGrant>> {
@@ -88,9 +64,7 @@ pub fn pick(app: &AppHandle) -> Res<Vec<FileGrant>> {
     if selected.is_empty() {
         return Ok(Vec::new());
     }
-    if selected.len() > 4096 {
-        return Err("每次最多发送 4096 个文件。".into());
-    }
+    check_file_count(selected.len())?;
     let dir = app
         .path()
         .app_cache_dir()
@@ -178,16 +152,6 @@ pub fn export(app: &AppHandle, name: &str, mut source: fs::File) -> Res<bool> {
         .is_some())
 }
 
-pub fn set_tray(_: &AppHandle, _: bool) -> Res<()> {
-    Err("此设备不支持系统托盘。".into())
-}
-pub fn folder(_: &AppHandle) -> Res<Option<String>> {
-    Err("移动端使用应用内接收目录。".into())
-}
-pub fn open(_: &AppHandle, _: &str) -> Res<()> {
-    Err("此平台尚未接入系统文件管理器。".into())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -211,6 +175,6 @@ mod tests {
         drop(grant);
         assert_eq!(fs::read(&path).unwrap(), b"data");
         drop(sending);
-        assert!(!Path::new(&path).exists());
+        assert!(!std::path::Path::new(&path).exists());
     }
 }

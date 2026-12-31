@@ -1,0 +1,15 @@
+.hvigor/
+.idea/
+.arkts/
+oh_modules/
+local.properties
+/build/
+/entry/build/
+/entry/.preview/
+/entry/libs/
+/entry/src/main/resources/rawfile/web/
+*.hap
+*.app
+*.p7b
+*.csr
+/entry/src/main/resources/rawfile/notices/

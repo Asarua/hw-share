@@ -1,33 +1,90 @@
-use crate::model::*;
-use serde_json::json;
-use std::{
-    fs,
-    io::Write,
-    path::{Path, PathBuf},
+#[cfg(desktop)]
+use hw_share_contracts::Res;
+use hw_share_contracts::{
+    ipc::{Change, TAURI_EVENT},
+    Platform, Snapshot,
 };
+use hw_share_platform::{Capabilities, Session, View};
+use std::path::Path;
 use tauri::{AppHandle, Emitter, Manager};
 
+#[cfg(target_os = "windows")]
+pub const PLATFORM: Platform = Platform::Windows;
+#[cfg(target_os = "macos")]
+pub const PLATFORM: Platform = Platform::Macos;
+#[cfg(target_os = "linux")]
+pub const PLATFORM: Platform = Platform::Linux;
+#[cfg(target_os = "android")]
+pub const PLATFORM: Platform = Platform::Android;
+#[cfg(target_os = "ios")]
+pub const PLATFORM: Platform = Platform::Ios;
+
+// Keep the controls advertised to React in sync with native decorations.
 #[cfg(desktop)]
-use crate::desktop as adapter;
+pub const WINDOW_CONTROLS: bool = cfg!(any(target_os = "windows", target_os = "linux"));
+
+pub const MAIN_WINDOW: &str = "main";
+
+pub struct NativeView(pub AppHandle);
+
+#[cfg(desktop)]
+impl hw_share_platform::FolderAccess for NativeView {
+    fn choose(&self) -> Res<Option<String>> {
+        crate::desktop::folder(&self.0)
+    }
+    fn open(&self, path: &str) -> Res<()> {
+        crate::desktop::open(&self.0, path)
+    }
+}
+
+#[cfg(desktop)]
+pub fn capabilities(app: &AppHandle, _: &Path, has_tray: bool) -> Capabilities {
+    let picker = app.clone();
+    let window = app.clone();
+    let tray = app.clone();
+    let login = app.clone();
+    Capabilities {
+        autostart: Some(Box::new(move |enabled| {
+            crate::desktop::login::autostart(&login, enabled)
+        })),
+        drag_drop: true,
+        window_controls: WINDOW_CONTROLS,
+        pick: Some(Box::new(move || crate::desktop::pick(&picker))),
+        folders: Some(Box::new(NativeView(app.clone()))),
+        reveal: Some(Box::new(move || reveal(&window))),
+        tray: if has_tray {
+            Some(Box::new(move |enabled| {
+                crate::desktop::set_tray(&tray, enabled)
+            }))
+        } else {
+            None
+        },
+        ..Capabilities::default()
+    }
+}
+
 #[cfg(mobile)]
-use crate::mobile as adapter;
-
-pub const APP_EVENT: &str = env!("CARGO_PKG_NAME");
-
-pub struct NativeHost {
-    #[cfg(mobile)]
-    pub inbox: crate::inbox::Inbox,
-    pub app: AppHandle,
-    pub config: PathBuf,
+pub fn capabilities(app: &AppHandle, folder: &Path, _: bool) -> Capabilities {
+    use hw_share_platform::inbox::Inbox;
+    let picker = app.clone();
+    let exporter = app.clone();
+    Capabilities {
+        pick: Some(Box::new(move || crate::mobile::pick(&picker))),
+        inbox: Some(std::sync::Arc::new(Inbox::new(folder.to_owned()))),
+        export: Some(Box::new(move |name, source| {
+            crate::mobile::export(&exporter, name, source)
+        })),
+        ..Capabilities::default()
+    }
 }
 
-pub fn notify(app: &AppHandle, kind: &str, message: &str) {
-    let _ = app.emit_to("main", APP_EVENT, json!({"type":kind,"data":message}));
+pub fn notify(app: &AppHandle, change: Change) {
+    let _ = app.emit_to(MAIN_WINDOW, TAURI_EVENT, change);
 }
 
+#[cfg(desktop)]
 pub fn reveal(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        #[cfg(desktop)]
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
@@ -36,114 +93,53 @@ pub fn reveal(app: &AppHandle) {
 
 pub fn dismiss_pending(app: &AppHandle) {
     use std::sync::Arc;
-    let Some(core) = app.try_state::<Arc<crate::core::Core>>() else {
+    let Some(session) = app.try_state::<Arc<Session>>() else {
         return;
     };
-    if let Some(offer) = core.snapshot().offer {
-        let core = core.inner().clone();
-        tauri::async_runtime::spawn_blocking(move || core.dismiss(offer.offer_id));
+    if let Some(offer) = session.snapshot().state.offer {
+        let session = session.inner().clone();
+        tauri::async_runtime::spawn_blocking(move || session.core.dismiss(offer.offer_id));
     }
 }
 
-pub fn load(path: &Path, dir: PathBuf, has_tray: bool, product: &str) -> Preferences {
-    let mut prefs = fs::read(path)
-        .ok()
-        .and_then(|v| serde_json::from_slice::<Preferences>(&v).ok())
-        .filter(|p| !p.name.trim().is_empty() && Path::new(&p.save_dir).is_absolute())
-        .unwrap_or_else(|| Preferences {
-            name: format!("{product} {}", if cfg!(mobile) { "手机" } else { "电脑" }),
-            save_dir: dir.to_string_lossy().into_owned(),
-            tray: has_tray,
-        });
-    prefs.tray &= has_tray;
-    #[cfg(mobile)]
-    {
-        prefs.save_dir = dir.to_string_lossy().into_owned();
-    }
-    prefs
-}
-
-fn persist(path: &Path, prefs: &Preferences) -> std::io::Result<()> {
-    let parent = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
-    fs::create_dir_all(parent)?;
-    let mut temp = tempfile::NamedTempFile::new_in(parent)?;
-    serde_json::to_writer(temp.as_file_mut(), prefs)?;
-    temp.flush()?;
-    temp.as_file().sync_all()?;
-    temp.persist(path)?;
-    Ok(())
-}
-
-impl Host for NativeHost {
+impl View for NativeView {
     fn publish(&self, state: Snapshot) {
         #[cfg(desktop)]
-        crate::desktop::update_menu(&self.app, &state);
-        let _ = self
-            .app
-            .emit_to("main", APP_EVENT, json!({"type":"state","data":state}));
+        crate::desktop::update_menu(&self.0, &state.state);
+        notify(&self.0, Change::State(Box::new(state)));
     }
 
     fn alert(&self, message: &str, error: bool) {
-        notify(&self.app, if error { "error" } else { "notice" }, message);
-    }
-
-    fn reveal(&self) {
-        reveal(&self.app);
-    }
-
-    fn save(&self, prefs: &Preferences, old: &Preferences) -> Res<()> {
-        let tray_change = prefs.tray != old.tray;
-        if tray_change {
-            adapter::set_tray(&self.app, prefs.tray)?;
-        }
-        if persist(&self.config, prefs).is_err() {
-            if tray_change {
-                let _ = adapter::set_tray(&self.app, old.tray);
-            }
-            return Err("无法保存偏好设置，请检查应用目录权限。".into());
-        }
-        Ok(())
-    }
-
-    fn pick(&self) -> Res<Vec<FileGrant>> {
-        adapter::pick(&self.app)
-    }
-    fn folder(&self) -> Res<Option<String>> {
-        adapter::folder(&self.app)
-    }
-    fn open(&self, folder: &str) -> Res<()> {
-        adapter::open(&self.app, folder)
-    }
-    #[cfg(mobile)]
-    fn list_inbox(&self) -> Res<Vec<InboxItem>> {
-        self.inbox.list()
-    }
-    #[cfg(mobile)]
-    fn export(&self, id: &str) -> Res<bool> {
-        let (name, file) = self.inbox.resolve(id)?;
-        adapter::export(&self.app, &name, file)
+        let change = if error {
+            Change::Error(message.into())
+        } else {
+            Change::Notice(message.to_owned())
+        };
+        notify(&self.0, change);
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn preferences_are_local_and_tray_depends_on_capability() {
-        let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("settings.json");
-        let fallback = root.path().join("inbox");
-        let mut prefs = load(&path, fallback.clone(), true, "HW Share");
-        assert!(prefs.tray);
-        assert_eq!(prefs.name, "HW Share 电脑");
-        prefs.name = "Book".into();
-        persist(&path, &prefs).unwrap();
-        assert!(!load(&path, fallback.clone(), false, "HW Share").tray);
-        prefs.tray = false;
-        persist(&path, &prefs).unwrap();
-        let next = load(&path, fallback, true, "HW Share");
-        assert!(!next.tray);
-        assert_eq!(next.name, "Book");
-        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+#[cfg(all(test, desktop))]
+#[test]
+fn main_window_and_native_controls_match_tauri_permissions() {
+    use serde_json::{json, Value};
+    let config: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+    assert_eq!(config["app"]["windows"][0]["label"], MAIN_WINDOW);
+    for raw in [
+        include_str!("../capabilities/main.json"),
+        include_str!("../capabilities/desktop-drag.json"),
+        include_str!("../capabilities/window-buttons.json"),
+    ] {
+        let policy: Value = serde_json::from_str(raw).unwrap();
+        assert_eq!(policy["windows"], json!([MAIN_WINDOW]));
+        if policy["identifier"] == "window-buttons" {
+            let allowed = policy["platforms"].as_array().unwrap().iter().any(|value| {
+                value
+                    .as_str()
+                    .unwrap()
+                    .eq_ignore_ascii_case(std::env::consts::OS)
+            });
+            assert_eq!(allowed, WINDOW_CONTROLS);
+        }
     }
 }

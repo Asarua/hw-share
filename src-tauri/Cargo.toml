@@ -1,6 +1,6 @@
 [package]
 name = "hw-share"
-version = "0.1.2"
+version = "0.2.0"
 description = "HW Share LAN file transfer"
 edition = "2021"
 rust-version = "1.85"
@@ -14,28 +14,22 @@ crate-type = ["lib", "cdylib", "staticlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+hw-share-contracts = { path = "../crates/hw-share-contracts" }
+hw-share-platform = { path = "../crates/hw-share-platform" }
+hw-share-protocol = { path = "../crates/hw-share-protocol" }
+
+# OpenHarmony uses the native host in src-openharmony, even though Rust
+# reports target_os = "linux" for *-linux-ohos targets.
+[target.'cfg(not(target_env = "ohos"))'.dependencies]
 tauri = { version = "2", features = [] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-tempfile = "3"
 tauri-plugin-dialog = "2"
-base64 = "0.23"
-anyhow = "1"
-aes-gcm = "0.10"
-chacha20poly1305 = "0.10"
-rand = "0.8"
-rsa = "0.9"
-sha2 = "0.10"
-sha1 = "0.10"
-hmac = "0.12"
-hex = "0.4"
-if-addrs = "0.14"
 
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 tauri-plugin-fs = "2"
 
-[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-tauri = { version = "2", features = ["tray-icon", "image-png"] }
+[target.'cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))'.dependencies]
+anyhow = "1"
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-autostart = "2.7"
@@ -43,9 +37,22 @@ tauri-plugin-autostart = "2.7"
 [target.'cfg(windows)'.dependencies]
 auto-launch = "0.6.1"
 windows-registry = "0.6"
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_WindowsProgramming"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+tempfile = "3"
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3"
+# Reflection is only used by the bindings exporter, never by the release app.
+hw-share-contracts = { path = "../crates/hw-share-contracts", features = ["typescript"] }
+specta = { version = "=2.0.0-rc.29", features = ["derive"] }
+specta-typescript = "=0.0.16"
+tauri-specta = { version = "=2.0.0-rc.30", features = ["typescript"] }
 
 [profile.dev]
 debug = 0
