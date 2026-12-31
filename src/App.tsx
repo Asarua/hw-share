@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertCircle, ArrowDownLeft, ArrowUpRight, Check, CheckCircle2,
   ChevronRight, CircleX, Download, File, FileArchive, FileAudio, FileImage, FileText,
   FileVideo, Files, FolderOpen, History, Inbox, Laptop, LoaderCircle, Monitor,
-  PencilLine, Plus, Radar, RefreshCw, Send, Settings2,
+  PencilLine, Plus, Power, Radar, RefreshCw, Send, Settings2,
   Smartphone, Tablet, Trash2, Upload, X,
 } from 'lucide-react'
 import { useShare, type Peer, type ShareFile } from './api'
 import { FolderArt, NearbyArt } from './Illustrations'
 import { DesktopNearby, SafetyNote, WindowButtons } from './Desktop'
+import { syncAutostart, type LoginState } from './autostart'
 import './app.css'
 import './desktop.css'
 
@@ -248,6 +249,42 @@ function MobileInbox({ app }: { app: Share }) {
   </section>
 }
 
+function AutostartSetting({ app }: { app: Share }) {
+  const [state, setState] = useState<LoginState>({ enabled: null })
+  const [busy, setBusy] = useState(true)
+  const pending = useRef(false)
+  const access = app.autostart
+  const sync = useCallback(async (enabled?: boolean) => {
+    if (pending.current) return
+    pending.current = true
+    setBusy(true)
+    try {
+      setState(await syncAutostart(access, enabled))
+    } finally {
+      pending.current = false
+      setBusy(false)
+    }
+  }, [access])
+  useEffect(() => {
+    const refresh = () => { void sync() }
+    refresh()
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
+  }, [sync])
+  const label = '登录时自动启动'
+  return <div className="pref tray-row" aria-busy={busy}>
+    <div>
+      <h2><Power />{label}</h2>
+      <p>{app.tray ? '登录后在系统托盘中启动。' : '登录后打开主窗口。'}局域网共享仍需手动开启。</p>
+      {state.error && <p role="alert" className="error-detail">{state.error}</p>}
+    </div>
+    {state.enabled === null
+      ? busy ? <LoaderCircle className="spin" aria-label="正在读取启动项" />
+        : <button className="link" onClick={() => void sync()}><RefreshCw />重试</button>
+      : <Switch label={label} on={state.enabled} disabled={busy} toggle={() => void sync(!state.enabled)} />}
+  </div>
+}
+
 function Preferences({ app }: { app: Share }) {
   const [draft, setDraft] = useState<string | null>(null)
   const name = draft ?? app.name
@@ -286,6 +323,7 @@ function Preferences({ app }: { app: Share }) {
         </div>
         <Switch label="启用系统托盘" on={app.tray} disabled={locked || !app.traySupported} toggle={() => app.setTray(!app.tray)} />
       </div>}
+      {!app.mobile && app.platform !== 'web' && <AutostartSetting app={app} />}
     </section>
   )
 }

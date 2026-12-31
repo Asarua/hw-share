@@ -247,6 +247,8 @@
 }
 .desktop .preferences, .desktop .records { padding-inline: clamp(20px, 3.5vw, 54px) }
 .desktop .preferences { padding-block: 12px }
+.desktop .tray-row .link { gap: 5px; flex: none }
+.desktop .tray-row .spin { color: var(--muted); width: 20px; margin-inline: 10px; flex: none }
 .desktop .records { flex: 1 }
 .desktop .records .empty { min-height: 75% }
 .desktop .unavailable, .desktop .activity { background: var(--glass); border-color: var(--line) }

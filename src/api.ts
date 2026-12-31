@@ -100,6 +100,7 @@ export function useShare() {
     saveName(name: string) { void run({ op: 'saveName', name }, '设备名称已保存') },
     chooseFolder() { void run({ op: 'chooseFolder' }) },
     openFolder() { void run({ op: 'openFolder' }) },
+    autostart: port.autostart,
     listInbox: port.listInbox,
     exportFile(id: string) { return run({ op: 'export', id }) },
     clearHistory() { void run({ op: 'clearHistory' }) },

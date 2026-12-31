@@ -1,4 +1,4 @@
-# HW Share 0.1.1 开发指南
+# HW Share 0.1.2 开发指南
 
 [项目首页](../README.md) · [安全与隐私](../SECURITY.md) · [许可范围](../LICENSE) · [第三方声明](../THIRD_PARTY_NOTICES.md)
 
@@ -30,6 +30,14 @@ pnpm run desktop
 
 `pnpm run desktop` 会启动 Vite 和 Tauri 开发窗口。仅预览界面可运行 `pnpm run dev`。浏览器预览无法验证原生选文件、系统托盘、局域网发现或文件传输。
 
+### 桌面登录启动
+
+主窗口通过 Tauri 命令 `autostart` 查询或切换系统登录项。设置页打开或窗口重新获得焦点时会回读状态。`preferences.json` 不保存这项设置。移动端不注册该命令。
+
+[登录启动适配器](../src-tauri/src/desktop/login.rs) 使用 [Tauri 自启动插件](https://v2.tauri.app/plugin/autostart/)。Windows 写入时使用插件底层的 `auto-launch` 并指定 `CurrentUser`，关闭时也只移除当前用户的启动项。启动参数 `--autostart` 由原生端固定，界面只能传入布尔值。
+
+退出运行中的实例后，可给已构建的桌面程序传入 `--autostart` 模拟登录启动。启用托盘时应只显示托盘图标，关闭托盘时应打开主窗口。两种情况下共享都应保持关闭。该参数本身不会注册启动项。
+
 ### 检查与打包
 
 退出开发窗口，再按需运行以下命令。
@@ -56,7 +64,7 @@ pnpm run package
 
 [构建与发布工作流](../.github/workflows/tauri-desktop.yml) 在推送到 `main`、打开或更新 PR 以及手动运行时构建十个目标。只有推送到 `main` 会尝试发布。
 
-1. 发布新版本时，将 [package.json](../package.json)、[Tauri 配置](../src-tauri/tauri.conf.json) 和 [Cargo.toml](../src-tauri/Cargo.toml) 中的应用版本设为同一稳定版本号，例如 `0.1.1`。运行 `cargo metadata --manifest-path src-tauri/Cargo.toml --format-version 1` 更新 [Cargo.lock](../src-tauri/Cargo.lock)。一起提交并推送到 `main`，无需手动创建标签或 Release。
+1. 发布新版本时，将 [package.json](../package.json)、[Tauri 配置](../src-tauri/tauri.conf.json) 和 [Cargo.toml](../src-tauri/Cargo.toml) 中的应用版本设为同一稳定版本号，例如 `0.1.2`。运行 `cargo metadata --manifest-path src-tauri/Cargo.toml --format-version 1` 更新 [Cargo.lock](../src-tauri/Cargo.lock)。一起提交并推送到 `main`，无需手动创建标签或 Release。
 2. 六个桌面目标运行测试并打包，四个移动目标在临时工作区初始化原生工程，分别编译 Android ARM64、x86、x86_64 的 APK 和 iOS ARM64 的 IPA。十个构建任务全部成功后，发布任务检查本次提交是否仍是 `main` 最新提交，以及版本是否已经发布。已经发布过的版本会保留原文件，普通推送仍可在 Actions 下载本轮构建。
 3. 发布任务按平台及架构收集 16 个文件，生成 `SHA256SUMS.txt`，使用本次提交创建 `v<版本号>` 标签，上传完成后发布到 [GitHub Releases](https://github.com/Asarua/hw-share/releases)。仅发布任务有 `contents: write` 权限，使用 GitHub 自动提供的令牌，无需另存个人令牌。
 

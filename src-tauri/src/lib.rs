@@ -44,6 +44,19 @@ async fn request(
         .map_err(|_| "处理任务失败。".to_owned())?
 }
 
+#[cfg(desktop)]
+struct ShowWhenReady;
+
+#[cfg(desktop)]
+fn open_desktop(app: &tauri::AppHandle) {
+    // On a cold login the single-instance callback can run while Tauri
+    // is still creating the hidden webview. Remember that manual launch.
+    if app.try_state::<Arc<Core>>().is_none() {
+        app.manage(ShowWhenReady);
+    }
+    platform::reveal(app);
+}
+
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.handle().clone();
     let config = app.path().app_config_dir()?.join("preferences.json");
@@ -74,6 +87,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(desktop)]
     if tray && !prefs.tray {
         let _ = desktop::set_tray(&handle, false);
+    } else if !tray && desktop::login::from_login(std::env::args_os()) {
+        platform::reveal(&handle);
     }
     let host = NativeHost {
         #[cfg(mobile)]
@@ -92,6 +107,10 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(desktop)]
     desktop::update_menu(&handle, &core.snapshot());
     app.manage(core);
+    #[cfg(desktop)]
+    if app.try_state::<ShowWhenReady>().is_some() {
+        platform::reveal(&handle);
+    }
     Ok(())
 }
 
@@ -101,6 +120,7 @@ pub fn run() {
     #[cfg(mobile)]
     let builder = builder
         .plugin(tauri_plugin_fs::init())
+        .invoke_handler(tauri::generate_handler![request, list_inbox])
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Focused(false)) {
                 platform::dismiss_pending(window.app_handle());
@@ -108,13 +128,25 @@ pub fn run() {
         });
     #[cfg(desktop)]
     let builder = builder
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            platform::reveal(app)
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !desktop::login::from_login(args) {
+                open_desktop(app);
+            }
         }))
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .arg(desktop::login::FLAG)
+                .build(),
+        )
         .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![
+            request,
+            list_inbox,
+            desktop::login::autostart
+        ])
         .on_window_event(desktop::window_event);
     let context = tauri::generate_context!();
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    #[cfg(desktop)]
     let context = {
         let mut context = context;
         if let Some(main) = context
@@ -124,20 +156,24 @@ pub fn run() {
             .iter_mut()
             .find(|w| w.label == "main")
         {
-            main.decorations = false;
+            if cfg!(any(target_os = "windows", target_os = "linux")) {
+                main.decorations = false;
+            }
+            if desktop::login::from_login(std::env::args_os()) {
+                main.visible = false;
+            }
         }
         context
     };
     builder
         .plugin(tauri_plugin_dialog::init())
         .setup(setup)
-        .invoke_handler(tauri::generate_handler![request, list_inbox])
         .build(context)
         .expect("HW Share initialization failed")
         .run(|app, event| {
             #[cfg(target_os = "macos")]
             if matches!(event, tauri::RunEvent::Reopen { .. }) {
-                platform::reveal(app);
+                open_desktop(app);
             }
             if matches!(event, tauri::RunEvent::Exit) {
                 if let Some(core) = app.try_state::<Arc<Core>>() {

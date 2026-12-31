@@ -45,7 +45,9 @@ Required Notice: Copyright (c) 2026 LCH (https://github.com/SoulLinkIly/HiShare)
 
 | 组件 | 主要用途 | 上游许可 |
 | --- | --- | --- |
-| [Tauri 2](https://github.com/tauri-apps/tauri) 与 [官方插件](https://github.com/tauri-apps/plugins-workspace) | 桌面运行时、窗口、托盘、对话框、打开目录与单实例 | MIT 或 Apache-2.0 |
+| [Tauri 2](https://github.com/tauri-apps/tauri) 与 [官方插件](https://github.com/tauri-apps/plugins-workspace) | 桌面运行时、窗口、托盘、对话框、打开目录、单实例与登录启动 | MIT 或 Apache-2.0 |
+| [auto-launch](https://github.com/zzzgydi/auto-launch) | 仅为当前 Windows 用户启用登录启动 | MIT |
+| [windows-registry](https://github.com/microsoft/windows-rs) | 移除当前 Windows 用户的登录启动项 | MIT 或 Apache-2.0 |
 | [React、React DOM、Scheduler](https://github.com/facebook/react) | 前端界面与调度 | MIT |
 | [Lucide](https://github.com/lucide-icons/lucide) 与 [Feather](https://github.com/feathericons/feather) | 界面图标 | Lucide 部分为 ISC，源自 Feather 的部分为 MIT |
 | [Serde](https://github.com/serde-rs/serde)、[serde_json](https://github.com/serde-rs/json)、[tempfile](https://github.com/Stebalien/tempfile) | 消息序列化和偏好文件写入 | MIT 或 Apache-2.0 |
