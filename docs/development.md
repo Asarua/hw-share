@@ -197,13 +197,15 @@ OpenHarmony 请按[单独的构建与真机测试指南](openharmony.md)准备�
 
 Tauri 配置保留 `com.asarua.hw-share`。由于 [Android 的应用 ID 规则](https://developer.android.com/build/configure-app-module#application-id) 不允许使用连字符，[Tauri 构建工具](https://docs.rs/tauri-build/latest/src/tauri_build/lib.rs.html#706-718) 会将 Android 原生绑定中的末段转换为 `hw_share`。
 
-安装 Android Studio、JDK、Android SDK、NDK 和目标架构的 Rust 工具链。
+安装 Android Studio、JDK、Android SDK、NDK 和目标架构的 Rust 工具链。仓库仅保留 Android 宿主入口 [MainActivity.kt](../src-tauri/gen/android/app/src/main/java/com/asarua/hw_share/MainActivity.kt)。首次检出时，若 `src-tauri/gen/android/gradlew` 尚不存在，仍需执行下方的 `init`。
 
 ```sh
 pnpm tauri android init
 pnpm tauri android dev
 pnpm tauri android build
 ```
+
+Android 宿主按[系统栏和屏幕开孔的实际边距](https://developer.android.com/develop/ui/views/layout/webapps/understand-window-insets)调整 WebView 容器，仅将已处理的边距清零后传给网页。回归测试时分别切换三键导航与手势导航，旋转屏幕，确认底部三个标签和收件弹窗按钮可点击。编辑设备名后收起键盘，检查底部没有多余空白。
 
 如需只构建一种架构，运行 `pnpm tauri android build --apk --split-per-abi --target i686`，将 `i686` 替换为下表对应的目标。工作流逐个构建并核对 APK 内原生库的 ABI。
 

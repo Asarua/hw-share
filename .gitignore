@@ -8,6 +8,11 @@
 /src-tauri/target/
 /src-tauri/gen/schemas/
 
+# Tauri regenerates the Android project but preserves our activity entry point.
+/src-tauri/gen/android/**
+!/src-tauri/gen/android/**/
+!/src-tauri/gen/android/app/src/main/java/**/MainActivity.kt
+
 # Extra files emitted by tauri icon outside the configured bundle targets
 /src-tauri/icons/Square*Logo.png
 /src-tauri/icons/StoreLogo.png
