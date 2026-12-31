@@ -21,4 +21,18 @@ for (const [source, name] of Object.entries(config.bundle.resources)) {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) console.log(JSON.stringify(notices))
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const [mode, directory] = process.argv.slice(2)
+  if (mode === '--verify') {
+    if (!directory || !noticeFiles.length) throw new Error('Missing resource directory or notice list')
+    const root = fileURLToPath(new URL('../', import.meta.url))
+    for (const name of noticeFiles) {
+      const packaged = join(directory, name)
+      if (!lstatSync(packaged).isFile() || !readFileSync(packaged).equals(readFileSync(join(root, name)))) {
+        throw new Error('Unexpected license content: ' + packaged)
+      }
+    }
+  } else {
+    console.log(JSON.stringify(mode === '--files' ? noticeFiles : notices))
+  }
+}

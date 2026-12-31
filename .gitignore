@@ -41,6 +41,14 @@ Desktop.ini
 *.jks
 *.keystore
 *.mobileprovision
+*.p8
+*.provisionprofile
+.npmrc
+.netrc
+id_rsa
+id_ed25519
+*.pcap
+*.pcapng
 *.log
 ipc.json
 config.json

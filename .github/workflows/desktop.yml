@@ -65,6 +65,20 @@ jobs:
           echo "DEB: $deb_arch ($native_arch expected), AppImage: $image_cpu ($native_cpu expected)"
           [[ "$deb_arch" == "$native_arch" && "$image_cpu" == "$native_cpu" ]]
 
+      - name: Check the notices inside both Linux packages
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          check_dir=$(mktemp -d)
+          dpkg-deb -x src-tauri/target/release/bundle/deb/*.deb "$check_dir/deb"
+          image=$(realpath src-tauri/target/release/bundle/appimage/*.AppImage)
+          (cd "$check_dir" && "$image" --appimage-extract >/dev/null)
+          for tree in "$check_dir/deb" "$check_dir/squashfs-root"; do
+            mapfile -t docs < <(find "$tree" -type f -name THIRD_PARTY_NOTICES.md)
+            [[ ${#docs[@]} == 1 ]] || { echo "::error::Missing or ambiguous HW Share notices in $tree"; exit 1; }
+            node scripts/package-notices.mjs --verify "$(dirname "${docs[0]}")"
+          done
+
       - name: Verify Windows app architecture and package portable client
         if: runner.os == 'Windows'
         shell: pwsh

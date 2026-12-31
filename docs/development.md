@@ -69,12 +69,26 @@ pnpm run package
 
 更新前端依赖时，使用 `pnpm add` 或 `pnpm remove`，将更新后的依赖声明和锁文件一起提交。依赖的安装脚本在 [pnpm-workspace.yaml](../pnpm-workspace.yaml) 中按需授权。
 
+### 依赖许可与分发检查
+
+项目采用[分模块许可](../LICENSE)。共享核心中 StarRiver 的非商业限制适用于包含它的完整应用。依赖升级、移植代码或调整打包方式时，请同时检查适用范围和署名。
+
+1. 在根目录执行 `pnpm install --frozen-lockfile`，然后运行 `pnpm run notices:check`。需要 Python 3.11+、Node.js、pnpm 和 Cargo。首次执行时 Cargo 会获取两个锁文件中其他平台的依赖，无需交叉编译或安装全部平台 SDK。
+2. 更新依赖后，运行 `pnpm run notices:generate` 并审核 [LICENSES/dependencies.txt](../LICENSES/dependencies.txt) 的变更。只有 `python3` 时可直接运行 `python3 -B scripts/dependency_notices.py --write`，省略 `--write` 即为检查。应用升版无需手动改许可清单的版本头。
+3. 生成器读取两个宿主的 `cargo tree --locked --target all --edges normal` 和 `pnpm list --prod --depth Infinity`。它合并不同平台的条款和署名，包含过程宏与备选依赖。它不判断某段代码是否最终进入二进制，也不替代对原生运行库、安装器和工具链的核查。
+4. 遇到未附许可原文的 crate，先查看其 `.cargo_vcs_info.json`，从对应提交核对原文。已审核的补充文本保存在 [scripts/license-sources](../scripts/license-sources/)，由[生成器](../scripts/dependency_notices.py)按上游提交或精确包版本匹配。缺少原文会导致检查失败。另请复核打包时注入的前端代码、WebView2 Loader、NSIS 插件和 OpenHarmony 的 rustix 修改。
+5. 许可文件由 [Tauri 资源清单](../src-tauri/tauri.conf.json)统一指定。运行 `node scripts/package-notices.mjs --files` 可查看应随包分发的文件。Linux 构建会解包 DEB 与 AppImage 核对声明。发布前还会比对 Windows 便携 ZIP、macOS 应用 ZIP、Android APK 和 OpenHarmony HAP 内的声明内容。其他格式请另外检查。
+
+**公开仓库前**，检查 Git 历史中的作者邮箱、截图、日志、旧 Release 和仍可下载的 Actions 产物。修改工作流不会替换历史附件。授权范围不明的代码或素材应先核清来源。参见 [GitHub 可见性说明](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility)。
+
+**分发原生安装包时**，在实际目标系统上解包核对随附依赖。例如 [AppImage](https://v2.tauri.app/distribute/appimage/) 会打包原生库，可对自己构建的镜像运行 `--appimage-extract`，检查其中 GTK、WebKit 等文件的版本及来源。若随包提供 [LGPL 库](https://spdx.org/licenses/LGPL-2.1-only.html)，需按适用版本一并处理库的许可、对应源码获取方式和用户替换库的条件。仅依赖操作系统已有库时，记录实际链接方式。
+
 ### 自动发布
 
 [构建与发布工作流](../.github/workflows/tauri-desktop.yml) 在推送到 `main`、打开或更新 PR 以及手动运行时构建 15 个目标。只有推送到 `main` 会尝试发布。
 
 1. 在仓库根目录运行 `pnpm run version:bump <新版本>`，例如 `pnpm run version:bump 0.1.3`。需要 Python 3.11 或更高版本。仅提供 `python3` 的系统可运行 `python3 -B .github/scripts/app_version.py 0.1.3`。省略版本号只做检查。[升版脚本](../.github/scripts/app_version.py) 仅接受更高的稳定版本，一次更新 [package.json](../package.json)、[Tauri 配置](../src-tauri/tauri.conf.json)、[Cargo.toml](../src-tauri/Cargo.toml)、[Cargo.lock](../src-tauri/Cargo.lock) 和 [OpenHarmony 应用版本](../src-openharmony/AppScope/app.json5)，并将 `versionCode` 加一。核对改动后一起提交并推送到 `main`，无需手动创建标签或 Release。
-2. 公共任务校验版本和构建清单，运行 Rust 工作空间、前端及发布测试，并各构建一次 Tauri 页面和 ArkWeb 页面。三个可复用工作流从同一次运行下载这些页面，随后完成原生编译和打包。六个桌面目标还会分别测试 Tauri 宿主。Android 生成 ARM64、x86、x86_64 的 APK，iOS 生成 ARM64 的 IPA。五个 [OpenHarmony 任务](openharmony.md#github-actions) 分别在 Ubuntu 24.04 上编译一个 ABI 的 HAP。15 个构建任务全部成功后，发布任务检查本次提交是否仍是 `main` 最新提交，以及版本是否已经发布。已经发布过的版本会保留原文件，普通推送仍可在 Actions 下载本轮构建。
+2. 公共任务校验版本、依赖许可和构建清单，运行 Rust 工作空间、前端及发布测试，并各构建一次 Tauri 页面和 ArkWeb 页面。三个可复用工作流从同一次运行下载这些页面，随后完成原生编译和打包。六个桌面目标还会分别测试 Tauri 宿主。Android 生成 ARM64、x86、x86_64 的 APK，iOS 生成 ARM64 的 IPA。五个 [OpenHarmony 任务](openharmony.md#github-actions) 分别在 Ubuntu 24.04 上编译一个 ABI 的 HAP。15 个构建任务全部成功后，发布任务检查本次提交是否仍是 `main` 最新提交，以及版本是否已经发布。已经发布过的版本会保留原文件，普通推送仍可在 Actions 下载本轮构建。
 3. 发布时会读取已发布的最高稳定版本标签。若该版本已有 OpenHarmony 应用，新的 `versionCode` 必须更大。发布任务按平台及架构收集 21 个文件，生成 `SHA256SUMS.txt`，使用本次提交创建 `v<版本号>` 标签，上传完成后发布到 [GitHub Releases](https://github.com/Asarua/hw-share/releases)。仅发布任务有 `contents: write` 权限，使用 GitHub 自动提供的令牌，无需另存个人令牌。
 
 Windows x64 和 ARM64 分别在 `windows-2022` 和 `windows-11-arm` 上原生构建，均生成 NSIS 安装程序和便携 ZIP。工作流校验 `hw-share.exe` 的 PE 架构。[Tauri 的 ARM64 版 NSIS 安装器](https://v2.tauri.app/distribute/windows-installer/#building-for-different-architectures) 自身仍是 x86 程序，安装的应用为原生 ARM64。

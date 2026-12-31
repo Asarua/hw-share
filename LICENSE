@@ -7,7 +7,7 @@ HW Share — License scope
 2. crates/hw-share-protocol/src/lan/ 是原 StarRiver 协议模块的 Rust 移植，沿用上游非商业限制。
    包含该模块的桌面版与移动版仅限个人学习与开源非商业用途使用和分发。
 3. 商用前需移除或独立替换受限模块，或取得相关权利人的商业授权。
-   其他第三方内容继续适用各自许可。
+   其他第三方内容继续适用各自许可。公开仓库不改变这些许可的适用范围。
 
 The MIT grant below applies to project code and documentation except for
 crates/hw-share-protocol/src/lan/ and third-party material under separate terms.

@@ -1,11 +1,13 @@
 {
   "name": "hw-share",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "packageManager": "pnpm@12.31.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "notices:generate": "python -B scripts/dependency_notices.py --write",
+    "notices:check": "python -B scripts/dependency_notices.py",
     "version:bump": "python -B .github/scripts/app_version.py",
     "build": "tsc --noEmit && vite build",
     "check": "tsc --noEmit -p tests && pnpm run oh:typecheck && vitest run",

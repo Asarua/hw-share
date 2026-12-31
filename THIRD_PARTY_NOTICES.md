@@ -57,7 +57,17 @@ Required Notice: Copyright (c) 2026 LCH (https://github.com/SoulLinkIly/HiShare)
 | [if-addrs](https://crates.io/crates/if-addrs) 与 [rand](https://crates.io/crates/rand) | 枚举网络接口、随机标识 | 按各 crate 的许可 |
 | [jni](https://crates.io/crates/jni) | Android 文档显示名称 | MIT 或 Apache-2.0 |
 
-依赖版本以 [pnpm-lock.yaml](pnpm-lock.yaml)、[共享核心与 OpenHarmony 锁文件](Cargo.lock) 和 [Tauri 锁文件](src-tauri/Cargo.lock) 为准。上表仅列主要组件。Windows x64 构建的[依赖许可汇编](LICENSES/desktop-dependencies.txt)保留了相应许可原文，包含 Lucide 和 Feather 的署名。其他平台的间接依赖会随构建目标而变化。
+具体版本由 [pnpm 锁文件](pnpm-lock.yaml)、[共享核心与 OpenHarmony 锁文件](Cargo.lock) 和 [Tauri 锁文件](src-tauri/Cargo.lock) 固定。[跨平台依赖许可汇编](LICENSES/dependencies.txt) 汇总前端生产依赖和两个宿主的 Cargo 常规依赖，含过程宏与不同平台的可选实现。每个平台只使用其中一部分。
+
+### 随构建引入的代码与工具
+
+| 范围 | 来源与声明 |
+| --- | --- |
+| 前端 | [Vite 与预加载兼容代码](LICENSES/frontend-vite.txt)、[esbuild 运行时辅助代码](LICENSES/frontend-esbuild.txt) |
+| Windows | [Microsoft WebView2 Loader](LICENSES/windows-webview2-loader.txt) 静态链接进应用，WebView2 Runtime 另行安装 |
+| Windows 安装程序 | [NSIS 与 LZMA](LICENSES/windows-nsis.txt)、[安装器组件](LICENSES/windows-nsis-components.txt)、[Tauri 安装器插件](LICENSES/windows-nsis-tauri-utils.txt) |
+| OpenHarmony LoongArch64 | [rustix 1.1.7](https://crates.io/crates/rustix/1.1.7) 采用其 MIT 许可选项，版权与条款见跨平台依赖许可汇编。HW Share 在构建副本的 `src/backend/libc/fs/types.rs` 和 `syscalls.rs` 中将 musl 条件扩展至 OHOS，改动见[构建脚本](scripts/openharmony-rustix.mjs) |
+| Apple 平台 | objc2 系列绑定由 Mads Marquart 和项目贡献者维护。其许可和 SDK 说明见跨平台依赖许可汇编及[上游声明](https://github.com/madsmtm/objc2/blob/d7d2fa23ceaa5e6096c923b081040e5d81b3b9df/LICENSE.md) |
 
 未修改的 Rust 依赖可从 [crates.io](https://crates.io/) 按包名和锁定版本取得源码。采用 MPL-2.0 的组件可按对应版本从下列项目页下载。
 

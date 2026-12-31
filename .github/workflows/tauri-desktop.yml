@@ -26,6 +26,8 @@ jobs:
       - name: Validate the build matrix
         id: matrix
         run: python3 -B .github/scripts/build_matrix.py
+      - name: Verify cross-platform dependency licenses and attribution
+        run: python3 -B scripts/dependency_notices.py
       - name: Test release rules and version consistency
         run: python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'
 

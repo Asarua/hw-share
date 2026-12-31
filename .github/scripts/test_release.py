@@ -1,17 +1,27 @@
 """Offline checks for version gating and the per-target release manifest."""
 import hashlib
+import io
 import json
 from pathlib import Path
 import struct
 import tempfile
 import unittest
 from unittest.mock import patch
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 import app_version
 import release
 
 APP = {"bundleName": "com.asarua.hw_share", "versionName": "0.1.0", "versionCode": 100}
+NOTICES = release.workspace_notices()
+
+
+def write_notices(archive, prefix):
+    for name, contents in NOTICES.items():
+        if not prefix:  # Windows checkout and Compress-Archive path separators.
+            contents = contents.replace("\n", "\r\n")
+            name = name.replace("/", "\\")
+        archive.writestr(prefix + name, contents)
 
 
 # ABI, ELF class, machine and ABI flags expected from each build.
@@ -34,12 +44,7 @@ def write_hap(path, abi, elf_class, machine, flags, version="0.1.0", code=100, e
         archive.writestr("ets/modules.abc", "data")
         archive.writestr("resources/rawfile/web/index.html", "data")
         if notices:
-            prefix = "resources/rawfile/notices/"
-            archive.writestr(prefix + "LICENSE", "data")
-            archive.writestr(prefix + "THIRD_PARTY_NOTICES.md", "data")
-            for file in (release.ROOT / "LICENSES").rglob("*"):
-                if file.is_file():
-                    archive.writestr(prefix + file.relative_to(release.ROOT).as_posix(), "data")
+            write_notices(archive, "resources/rawfile/notices/")
         archive.writestr("module.json", json.dumps({"app": app}))
         archive.writestr(f"libs/{abi}/libhwshare.so", header)
         if extra:
@@ -83,6 +88,14 @@ class ReleaseTests(unittest.TestCase):
                     elif path.suffix in {".ipa", ".apk", ".zip"}:
                         with ZipFile(path, "w") as archive:
                             archive.writestr("target", target)
+                            if path.suffix == ".apk":
+                                write_notices(archive, "assets/")
+                            elif target.endswith("-apple-darwin"):
+                                prefix = f"{release.PRODUCT}.app/Contents/Resources/"
+                                archive.writestr("__MACOSX/" + prefix + "._LICENSE", "metadata")
+                                write_notices(archive, prefix)
+                            elif target.endswith("-windows-msvc"):
+                                write_notices(archive, "")
                     else:
                         path.write_bytes(target.encode())
             release.stage(source, output, APP)
@@ -110,6 +123,50 @@ class ReleaseTests(unittest.TestCase):
             for abi, *_ in HAPS.values():
                 with ZipFile(output / f"hw-share-0.1.0-openharmony-{abi}-unsigned.hap") as hap:
                     self.assertIn(f"libs/{abi}/libhwshare.so", hap.namelist())
+
+    def test_altered_notice_stops_release_for_every_archive_layout(self):
+        for target, prefix in [
+            ("x86_64-pc-windows-msvc", ""),
+            ("aarch64-apple-darwin", f"{release.PRODUCT}.app/Contents/Resources/"),
+            ("aarch64-linux-android", "assets/"),
+            ("armv7-unknown-linux-ohos", "resources/rawfile/notices/"),
+        ]:
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                folder = root / f"hw-share-{target}"
+                folder.mkdir()
+                patterns = {k: v for k, v in release.PACKAGES[target].items()
+                            if k.endswith((".zip", ".apk", ".hap"))}
+                pattern, = patterns
+                with ZipFile(folder / pattern.replace("*", "app"), "w") as archive:
+                    for name, data in NOTICES.items():
+                        archive.writestr(prefix + name, data + ("!" if name == "LICENSE" else ""))
+                with patch.object(release, "PACKAGES", {target: patterns}):
+                    with self.assertRaisesRegex(ValueError, "Altered notice"):
+                        release.stage(root, root / "release", APP)
+
+    def test_notice_paths_must_be_exact_regular_files(self):
+        expected = {"LICENSE": "测试\n"}
+        link = ZipInfo("assets/LICENSE")
+        link.external_attr = 0o120777 << 16
+        parent = ZipInfo("assets")
+        parent.external_attr = 0o120777 << 16
+        correct = ("assets/LICENSE", "测试\n")
+        for entries in [
+            [("__MACOSX/assets/LICENSE", "测试\n")],
+            [("fake/assets/LICENSE", "测试\n")],
+            [("assets/LICENSE", b"\xff")],
+            [(link, "测试\n")],
+            [(parent, "elsewhere"), correct],
+            [correct, ("assets/license", "duplicate")],
+            [correct, ("fake/../assets/LICENSE", "fake")],
+            [correct, ("/assets/LICENSE", "fake")],
+        ]:
+            with self.subTest(entries=entries), ZipFile(io.BytesIO(), "w") as archive:
+                for name, contents in entries:
+                    archive.writestr(name, contents)
+                with self.assertRaises(ValueError):
+                    release.verify_notices(archive, "assets/", expected)
 
     def test_wrong_hap_version_abi_or_native_library_stops_release(self):
         for arch, contents, options in [

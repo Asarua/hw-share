@@ -5,7 +5,7 @@
 [下载最新版](https://github.com/Asarua/hw-share/releases/latest) · [快速上手](#快速上手) · [平台支持](#平台支持) · [开发与构建](docs/development.md) · [安全与隐私](SECURITY.md) · [参考项目](#参考项目) · [许可范围](#许可范围)
 
 > [!IMPORTANT]
-> 主体代码采用 MIT 许可。客户端包含 StarRiver 模块，**完整版本仅限非商业用途**。使用或分发前请阅读 [LICENSE](LICENSE) 和 [第三方声明](THIRD_PARTY_NOTICES.md)。
+> 本项目公开源码供个人学习、研究和非商业交流。主体代码采用 MIT 许可，**含 StarRiver 模块的完整版本仅限非商业用途**。请保留[分模块许可](LICENSE)、[第三方声明](THIRD_PARTY_NOTICES.md)与[许可原文](LICENSES/)。
 
 <p align="center">
   <picture>
@@ -76,7 +76,7 @@ pnpm run desktop
 
 ## 参考项目
 
-本项目是 [ahuaiab/fenxiang](https://github.com/ahuaiab/fenxiang) 的独立衍生版本，与设备厂商无隶属或背书关系。感谢下列项目的作者与贡献者。
+本项目是 [ahuaiab/fenxiang](https://github.com/ahuaiab/fenxiang) 的独立衍生版本。项目与华为及其他设备厂商没有隶属、合作或背书关系。文中产品名称仅用于说明兼容性，商标归各自权利人所有。感谢下列项目的作者与贡献者。
 
 | 项目 | 参考范围 |
 | --- | --- |
@@ -90,4 +90,4 @@ pnpm run desktop
 - **StarRiver 模块**　[`crates/hw-share-protocol/src/lan/`](crates/hw-share-protocol/src/lan/) 沿用上游的 [PolyForm Noncommercial 1.0.0](LICENSES/HiShare-LICENSE.md) 非商业使用限制。
 - **完整版本**　按上游声明，包含上述模块的版本仅限个人学习和开源非商业用途使用与分发。商业使用前需移除或独立替换受限模块，或取得相关权利人的商业授权。关闭共享开关不会移除模块。
 
-分发时请随附 [LICENSE](LICENSE)、[第三方声明](THIRD_PARTY_NOTICES.md) 和 [LICENSES](LICENSES/) 中的相关原文。
+分发源码或安装包时，请随附 [LICENSE](LICENSE)、[第三方声明](THIRD_PARTY_NOTICES.md) 和 [LICENSES](LICENSES/) 中的相关原文，保留作者署名和 `Required Notice:` 声明。依赖及许可证更新方式见[开发指南](docs/development.md#依赖许可与分发检查)。

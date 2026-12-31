@@ -3,8 +3,9 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import shutil
+import stat
 import subprocess
 import zipfile
 
@@ -16,6 +17,68 @@ ROOT = Path(__file__).resolve().parents[2]
 BUILDS = load_targets()
 OPENHARMONY = {row["target"]: row for row in BUILDS["openharmony"]}
 PACKAGES = {row["target"]: row["packages"] for rows in BUILDS.values() for row in rows}
+PRODUCT = json.loads((ROOT / "src-tauri/tauri.conf.json").read_text(encoding="utf-8"))["productName"]
+
+
+def notice_text(data: bytes) -> str:
+    # Git on Windows can check out CRLF. Do not strip whitespace or replace invalid UTF-8.
+    return data.decode("utf-8-sig").replace("\r\n", "\n")
+
+
+def workspace_notices() -> dict[str, str]:
+    script = ROOT / "scripts/package-notices.mjs"
+    names = json.loads(subprocess.check_output(["node", script, "--files"]))
+    if not names or len(set(names)) != len(names):
+        raise ValueError("Missing or duplicate notice files in the package configuration")
+    expected = {}
+    for name in names:
+        path = ROOT / name
+        if path.resolve() != path or not path.is_relative_to(ROOT) or not path.is_file():
+            raise ValueError(f"Invalid notice file: {name}")
+        expected[name] = notice_text(path.read_bytes())
+        if not expected[name].strip():
+            raise ValueError(f"Empty notice file: {name}")
+    return expected
+
+
+def notice_prefix(target: str) -> str:
+    if target in OPENHARMONY:
+        return "resources/rawfile/notices/"
+    if target.endswith("-linux-android"):
+        return "assets/"
+    if target.endswith("-apple-darwin"):
+        return f"{PRODUCT}.app/Contents/Resources/"
+    if target.endswith("-windows-msvc"):
+        return ""
+    raise ValueError(f"Unrecognized archive layout: {target}")
+
+
+def verify_notices(archive: zipfile.ZipFile, prefix: str, expected: dict[str, str]) -> None:
+    # Match only the real package paths, never suffixes (e.g. ditto's __MACOSX sidecars).
+    required = {prefix + name: text for name, text in expected.items()}
+    directories = {str(parent) for name in required for parent in PurePosixPath(name).parents}
+    protected = {name.casefold() for name in required.keys() | directories}
+    seen = set()
+    for item in archive.infolist():
+        name = item.orig_filename
+        if not prefix:  # Windows Compress-Archive can use backslashes.
+            name = name.replace("\\", "/")
+        if (any(c in name for c in ("\0", "\\", ":"))
+                or any(part in ("", ".", "..") for part in name.removesuffix("/").split("/"))):
+            raise ValueError(f"Unsafe archive path: {name!r}")
+        key = name.removesuffix("/").casefold()
+        if key not in protected:
+            continue
+        kind = stat.S_IFMT(item.external_attr >> 16)
+        if name.endswith("/") and name[:-1] in directories and kind in (0, stat.S_IFDIR):
+            continue
+        if name not in required or name in seen or kind not in (0, stat.S_IFREG):
+            raise ValueError(f"Invalid or duplicate notice path: {name}")
+        if notice_text(archive.read(item)) != required[name]:
+            raise ValueError(f"Altered notice: {name}")
+        seen.add(name)
+    if missing := required.keys() - seen:
+        raise ValueError(f"Missing notices: {sorted(missing)}")
 
 
 def api(endpoint: str, query: str) -> list[str]:
@@ -60,6 +123,7 @@ def verify_hap(archive: zipfile.ZipFile, target: str, app: dict) -> None:
 
 def stage(artifacts: Path, output: Path, app: dict) -> None:
     value = app["versionName"]
+    expected = workspace_notices()
     output.mkdir()  # Never include leftovers from a previous run.
     checksums = []
     for target, patterns in PACKAGES.items():
@@ -75,6 +139,8 @@ def stage(artifacts: Path, output: Path, app: dict) -> None:
                 raise ValueError(f"Invalid artifact path: {src}")
             if src.suffix.lower() in {".apk", ".ipa", ".zip", ".hap"}:
                 with zipfile.ZipFile(src) as archive:
+                    if src.suffix.lower() in {".apk", ".zip", ".hap"}:
+                        verify_notices(archive, notice_prefix(target), expected)
                     if not archive.namelist() or archive.testzip() is not None:
                         raise ValueError(f"Damaged or empty archive: {src}")
                     if target in OPENHARMONY:
