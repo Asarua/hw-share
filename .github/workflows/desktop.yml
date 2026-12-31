@@ -101,13 +101,39 @@ jobs:
           }
           Compress-Archive -LiteralPath $files -DestinationPath hw-share-windows-portable.zip
 
-      - name: Preserve macOS application permissions and symlinks
+      - name: Verify the signed macOS app and its copies in the ZIP and DMG
         if: runner.os == 'macOS'
+        shell: bash
         run: |
+          shopt -s nullglob
           apps=(src-tauri/target/release/bundle/macos/*.app)
-          ditto -c -k --sequesterRsrc --keepParent "${apps[0]}" hw-share-macos.zip
+          dmgs=(src-tauri/target/release/bundle/dmg/*.dmg)
+          [[ ${#apps[@]} == 1 && ${#dmgs[@]} == 1 ]] || {
+            echo "::error::Expected exactly one macOS app and one DMG"
+            exit 1
+          }
+          verify_app_signature() {
+            # A linker-signed executable alone does not seal the app's resources.
+            [[ -s "$1/Contents/_CodeSignature/CodeResources" ]] || {
+              echo "::error::Missing macOS bundle signature in $1"
+              exit 1
+            }
+            codesign --verify --deep --strict --verbose=2 "$1"
+          }
+          app=${apps[0]}
+          name=${app##*/}
+          verify_app_signature "$app"
+          check_dir=$(mktemp -d "$RUNNER_TEMP/hw-share-macos.XXXXXX")
+          ditto -c -k --sequesterRsrc --keepParent "$app" hw-share-macos.zip
+          ditto -x -k hw-share-macos.zip "$check_dir/zip"
+          verify_app_signature "$check_dir/zip/$name"
 
-      - name: Upload unsigned builds
+          hdiutil verify "${dmgs[0]}"
+          hdiutil attach -readonly -nobrowse -mountpoint "$check_dir/dmg" "${dmgs[0]}"
+          trap 'hdiutil detach "$check_dir/dmg"' EXIT
+          verify_app_signature "$check_dir/dmg/$name"
+
+      - name: Upload desktop packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hw-share-${{ matrix.target }}

@@ -95,7 +95,9 @@ Windows x64 和 ARM64 分别在 `windows-2022` 和 `windows-11-arm` 上原生构
 
 Linux x64 和 ARM64 分别在 `ubuntu-22.04` 和 `ubuntu-22.04-arm` 上[原生构建 AppImage](https://v2.tauri.app/distribute/appimage/#appimages-for-arm-based-devices)。上传前会检查 DEB 的架构和 AppImage 的 ELF 头。下载时根据 `uname -m` 的结果选择 `linux-x64`（`x86_64`）或 `linux-arm64`（`aarch64`），运行 AppImage 前请先授予文件执行权限。
 
-若发布前已有同名草稿或孤立标签，任务会停止，避免覆盖。若上传中断，请先核对草稿、标签与目标提交，再决定是否重试原任务。桌面包未配置开发者签名和 macOS 公证，移动端需要签名及相应平台权限后才能真机验证。Windows 便携包和 OpenHarmony HAP 复用 [Tauri 的打包配置](../src-tauri/tauri.conf.json) 中的许可文件清单。
+macOS 的 Intel 和 Apple 芯片构建均通过 [Tauri 平台配置](../src-tauri/tauri.macos.conf.json)设置 `bundle.macOS.signingIdentity` 为 `"-"`，由 Tauri 在生成 DMG 前对完整应用包进行 [Ad-Hoc 签名](https://v2.tauri.app/distribute/sign/macos/#ad-hoc-signing)。上传前，工作流分别检查原始应用、解压 ZIP 和只读挂载 DMG 中的 `.app`，确认包含资源签名并通过 `codesign --verify --deep --strict`。该检查只验证签名完整性，无法证明开发者身份或保证通过 Gatekeeper。当前未配置 Developer ID 和 Apple 公证。
+
+若发布前已有同名草稿或孤立标签，任务会停止，避免覆盖。若上传中断，请先核对草稿、标签与目标提交，再决定是否重试原任务。Windows 安装包未配置开发者签名，移动端需要签名及相应平台权限后才能真机验证。Windows 便携包和 OpenHarmony HAP 复用 [Tauri 的打包配置](../src-tauri/tauri.conf.json) 中的许可文件清单。
 
 [构建清单](../config/build-targets.json) 统一记录运行器、Rust target、ABI、原生库架构及产物命名。[桌面](../.github/workflows/desktop.yml)、[移动](../.github/workflows/mobile.yml)和 [OpenHarmony](../.github/workflows/openharmony.yml) 分别使用清单生成的矩阵。本地 OpenHarmony 打包和发布校验也读取这份清单。增加架构时更新对应项和独立测试样例，并确认 SDK 与工具链可用。
 

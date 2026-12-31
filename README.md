@@ -19,7 +19,9 @@
 
 ## 快速上手
 
-[GitHub Releases](https://github.com/Asarua/hw-share/releases) 提供 Windows 和 Linux 的 x64、ARM64 版本，以及 macOS 的 Intel 和 Apple 芯片版本。可用同一版本的 `SHA256SUMS.txt` 校验文件。桌面包未配置开发者签名，Android（ARM64、x86、x86_64）和 iOS（ARM64）安装包供开发者签名后测试。
+[GitHub Releases](https://github.com/Asarua/hw-share/releases) 提供 Windows 和 Linux 的 x64、ARM64 版本，以及 macOS 的 Intel 和 Apple 芯片版本。可用同一版本的 `SHA256SUMS.txt` 校验文件。Android（ARM64、x86、x86_64）和 iOS（ARM64）安装包供开发者签名后测试。
+
+当前源码构建的 macOS 应用使用 [Ad-Hoc 签名](https://v2.tauri.app/distribute/sign/macos/#ad-hoc-signing)保护应用包完整性，未经 Apple Developer ID 签名或公证，首次打开时仍可能被系统拦截。请核对下载来源和校验值，并参考 [Apple 的安全提示](https://support.apple.com/zh-cn/102445)。Windows 安装包未配置开发者签名。
 
 HW Share 使用 StarRiver / DFile 进行局域网互传。两端需要运行兼容的客户端，并允许局域网访问。
 
