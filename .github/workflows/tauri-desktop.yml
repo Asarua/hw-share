@@ -109,3 +109,61 @@ jobs:
           gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "HW Share $TAG" \
             --generate-notes --notes-file .github/release-notes.md
+
+  notify:
+    name: Send build notification
+    needs: [check, desktop, mobile, openharmony, release]
+    # Report every finished run, including failed builds, but not cancelled ones.
+    if: always() && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      # Optional MeoW recipients ("alice,bob"). Without it the notification is skipped.
+      MEOW_RECIPIENTS: ${{ secrets.MEOW_RECIPIENTS || vars.MEOW_RECIPIENTS }}
+    steps:
+      - name: Compose notification
+        id: compose
+        env:
+          DESKTOP: ${{ needs.desktop.result }}
+          MOBILE: ${{ needs.mobile.result }}
+          OPENHARMONY: ${{ needs.openharmony.result }}
+          RELEASE: ${{ needs.release.result }}
+        run: |
+          if [[ "$DESKTOP" == success && "$MOBILE" == success && "$OPENHARMONY" == success ]]; then
+            status="成功"
+          else
+            status="失败"
+          fi
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          {
+            echo "msg<<MEOW_MSG_EOF"
+            echo "HW Share 构建${status}"
+            echo ""
+            echo "- 仓库：${GITHUB_REPOSITORY}"
+            echo "- 触发事件：${GITHUB_EVENT_NAME}"
+            echo "- 分支或标签：${GITHUB_REF_NAME}"
+            echo "- 提交：${GITHUB_SHA:0:7}"
+            echo "- 桌面端：${DESKTOP}"
+            echo "- Android / iOS：${MOBILE}"
+            echo "- OpenHarmony：${OPENHARMONY}"
+            if [[ "$RELEASE" != skipped ]]; then
+              echo "- 发布：${RELEASE}"
+            fi
+            echo "MEOW_MSG_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Skip notification without recipients
+        if: env.MEOW_RECIPIENTS == ''
+        run: echo "MEOW_RECIPIENTS 未配置，跳过 MeoW 通知。"
+
+      # Same interface as meow-push's GitHub Actions workflow (MEOW_* env vars),
+      # but the one-shot CLI is fetched with npx so the repository installs no dependency.
+      - name: Send MeoW notification
+        if: env.MEOW_RECIPIENTS != ''
+        continue-on-error: true
+        env:
+          MEOW_TITLE: HW Share 构建${{ steps.compose.outputs.status }}
+          MEOW_CATEGORY: 构建通知
+          MEOW_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          MEOW_MSG: ${{ steps.compose.outputs.msg }}
+        run: npx --yes meow-push@0.1.0
