@@ -111,12 +111,16 @@ jobs:
             --generate-notes --notes-file .github/release-notes.md
 
   notify:
-    name: Send build notification
+    name: Compose build notification
     needs: [check, desktop, mobile, openharmony, release]
     # Report every finished run, including failed builds, but not cancelled ones.
     if: always() && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      enabled: ${{ steps.compose.outputs.enabled }}
+      status: ${{ steps.compose.outputs.status }}
+      msg: ${{ steps.compose.outputs.msg }}
     env:
       # Optional MeoW recipients ("alice,bob"). Without it the notification is skipped.
       MEOW_RECIPIENTS: ${{ secrets.MEOW_RECIPIENTS || vars.MEOW_RECIPIENTS }}
@@ -134,6 +138,13 @@ jobs:
           else
             status="失败"
           fi
+          if [[ -n "${MEOW_RECIPIENTS:-}" ]]; then
+            enabled=true
+          else
+            enabled=false
+            echo "MEOW_RECIPIENTS 未配置，跳过 MeoW 通知。"
+          fi
+          echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
           echo "status=$status" >> "$GITHUB_OUTPUT"
           {
             echo "msg<<MEOW_MSG_EOF"
@@ -152,18 +163,19 @@ jobs:
             echo "MEOW_MSG_EOF"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Skip notification without recipients
-        if: env.MEOW_RECIPIENTS == ''
-        run: echo "MEOW_RECIPIENTS 未配置，跳过 MeoW 通知。"
-
-      # Same interface as meow-push's GitHub Actions workflow (MEOW_* env vars),
-      # but the one-shot CLI is fetched with npx so the repository installs no dependency.
-      - name: Send MeoW notification
-        if: env.MEOW_RECIPIENTS != ''
-        continue-on-error: true
-        env:
-          MEOW_TITLE: HW Share 构建${{ steps.compose.outputs.status }}
-          MEOW_CATEGORY: 构建通知
-          MEOW_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          MEOW_MSG: ${{ steps.compose.outputs.msg }}
-        run: npx --yes meow-push@0.1.0
+  meow:
+    name: Send MeoW notification
+    needs: notify
+    if: needs.notify.outputs.enabled == 'true'
+    permissions:
+      contents: read
+    # meow-push reusable workflow: downloads its released CLI, installs no dependency.
+    uses: Asarua/meow-push/.github/workflows/meow-push.yml@f8f1f757afd8a32c9a99a7eccaa2d202fba2a684 # v0.2.0
+    with:
+      msg: ${{ needs.notify.outputs.msg }}
+      title: HW Share 构建${{ needs.notify.outputs.status }}
+      category: 构建通知
+      url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      version: "0.2.0"
+    secrets:
+      MEOW_RECIPIENTS: ${{ secrets.MEOW_RECIPIENTS || vars.MEOW_RECIPIENTS }}
